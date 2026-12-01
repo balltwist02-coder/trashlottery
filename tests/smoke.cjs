@@ -11,13 +11,17 @@ async function openGame(browser, opt = {}) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, deviceScaleFactor: 1 });
   const p = await ctx.newPage(), errors = [];
   // поддельный Телеграм и поддельный сервер оплаты (как server/worker.js): окно оплаты сразу отвечает «paid», сервер выдаёт товар
-  const srv = { until: Date.now() + 30 * 864e5, luck: 0, pick: 0, plots: 1, shift: 0, paid: [] };
+  const srv = opt.srv || { until: Date.now() + 30 * 864e5, luck: 0, pick: 0, plots: 1, shift: 0, paid: [], log: [], backup: null };
   const taxOf = n => Math.min(49, Math.round(15 + 3 * Math.sqrt(n)));
   const sNow = () => Date.now() + srv.shift, sState = () => ({ now: sNow(), taxUntil: srv.until, tax: taxOf(srv.plots), luck: srv.luck, pick: srv.pick });
-  if (opt.tg) await p.addInitScript(() => {
-    window.Telegram = { WebApp: { initData: 'test', ready() { }, expand() { }, setHeaderColor() { }, setBackgroundColor() { }, onEvent() { }, isVersionAtLeast: v => parseFloat(v) < 6.5,
-      openInvoice(link, cb) { fetch('https://trashlottery-pay.balltwist02.workers.dev/test/paid', { method: 'POST', body: link }).then(() => cb('paid')) } } };
-  });
+  if (opt.tg) await p.addInitScript(cloud => {
+    // облако Телеграма (если cloud) — поверх localStorage; cs_glitch = сколько ближайших чтений вернут пусто (как сбой облака)
+    const CloudStorage = { getItems(keys, cb) { setTimeout(() => { const g = +localStorage.getItem('cs_glitch') || 0; if (g > 0) { localStorage.setItem('cs_glitch', g - 1); return cb(null, {}) }
+        const o = {}; for (const k of keys) o[k] = localStorage.getItem('cs_' + k) || ''; cb(null, o) }, 20) },
+      setItem(k, v, cb) { if (v.length > 4096) return setTimeout(() => cb('VALUE_TOO_LONG'), 5); localStorage.setItem('cs_' + k, v); setTimeout(() => cb(null, true), 5) } };
+    window.Telegram = { WebApp: { initData: 'test', platform: 'test', version: '9', ready() { }, expand() { }, setHeaderColor() { }, setBackgroundColor() { }, onEvent() { }, isVersionAtLeast: v => cloud || parseFloat(v) < 6.5,
+      ...(cloud ? { CloudStorage } : {}), openInvoice(link, cb) { fetch('https://trashlottery-pay.balltwist02.workers.dev/test/paid', { method: 'POST', body: link }).then(() => cb('paid')) } } };
+  }, !!opt.cloud);
   p.on('pageerror', e => errors.push('JS: ' + e.message));
   p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|vibrate/.test(m.text())) errors.push('console: ' + m.text()); if (m.type() === 'warning' && /без категории/.test(m.text())) errors.push(m.text()) });
   await p.route('**/*', r => {
@@ -34,6 +38,9 @@ async function openGame(browser, opt = {}) {
         if (pr === 'tax') srv.until = Math.max(sNow(), srv.until) + 30 * 864e5; if (pr === 'luck3') srv.luck += 3; if (pr === 'pick22') srv.pick = 1; return J({}) }
       const b = JSON.parse(raw); if (b.plot) srv.plots = Math.max(srv.plots, b.plot);
       if (path === '/api/me') return J(sState());
+      if (path === '/api/log') { srv.log.push(...b.events); return J({ ok: true }) }
+      if (path === '/api/backup') { srv.backup = { t: sNow(), game: b.game, house: b.house }; return J({ ok: true }) }
+      if (path === '/api/restore') return J(srv.backup || {});
       if (path === '/api/luck') { const ok = srv.luck > 0; if (ok) srv.luck--; return J({ ok, ...sState() }) }
       if (path === '/api/invoice') return J({ link: b.product });
     }
@@ -158,6 +165,27 @@ const SCEN = {
     const dd = await p.evaluate(() => ({ pk: window.__dbg.GAME.pk, d: window.__dbg.d.slice() }));
     ok(srv.pick === 1 && dd.pk === 1 && dd.d.filter(v => v > 0).length === 4 && dd.d[0] && dd.d[1] && dd.d[4] && dd.d[5], 'кирка 2×2 куплена на сервере, один удар вскрыл квадрат 2×2', JSON.stringify(dd));
   },
+  async cloudGlitch({ p, srv }, ok) {
+    const load = async () => { await p.reload(); await p.waitForFunction(() => window.__dbg && window.__dbg.makeTrash, null, { timeout: 30000 }); await p.waitForTimeout(2500) };
+    const cs = () => p.evaluate(() => localStorage.getItem('cs_game') || '');
+    await p.evaluate(() => { T.put(4.5, 4.5); T.dig(3) }); await p.waitForTimeout(1500);
+    ok(await p.evaluate(() => window.__dbg.saveGame(true)), 'прогресс записан в облако (3 слоя)');
+    await p.evaluate(() => window.__dbg.LOG.flush());
+    // 1) облако дважды ответило пусто — игра переспрашивает и грузит своё
+    await p.evaluate(() => localStorage.setItem('cs_glitch', '2')); await load();
+    ok(await p.evaluate(() => window.__dbg.cur()) === 3, 'облако дважды ответило пусто — переспросила, прогресс на месте');
+    // 2) облако всё время пусто — берёт копию и записывает её обратно
+    await p.evaluate(() => { localStorage.setItem('cs_glitch', '99'); document.addEventListener('visibilitychange', () => localStorage.setItem('tl_alive', '1')) }); await load();   // и будто прошлый запуск вылетел
+    ok(await p.evaluate(() => window.__dbg.cur()) === 3, 'облако всё время пусто — прогресс восстановлен из копии');
+    await p.evaluate(() => localStorage.setItem('cs_glitch', '0')); await p.waitForTimeout(1500);
+    ok(JSON.parse(await cs() || '{}').pl, 'восстановленное записано обратно в облако');
+    // 3) сохранение битое и копий нет — ничего не перезаписывает
+    await p.evaluate(() => { localStorage.setItem('cs_game', '{битое'); localStorage.removeItem('tl_bak') }); srv.backup = null; await load(); await p.waitForTimeout(4000);
+    ok(await cs() === '{битое' && !(await p.evaluate(() => window.__dbg.GAME.ok)), 'битое сохранение без копий — игра его не затирает');
+    await p.evaluate(() => window.__dbg.LOG.flush()); await p.waitForTimeout(500);
+    const kinds = srv.log.map(e => e[1]);
+    ok(kinds.includes('start') && kinds.includes('crash') && kinds.includes('restore') && kinds.includes('load'), 'журнал дошёл до сервера: запуск, вылет, загрузка, восстановление', [...new Set(kinds)].join(','));
+  },
   async phone({ p }, ok) {
     await p.evaluate(() => window.__dbg.openPhone()); const on = await until(p, () => window.__dbg.PH.on && window.__dbg.PH.k > .9, 6000);
     ok(on, 'телефон открылся');
@@ -186,7 +214,7 @@ async function bag({ p }, ok, depth) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   let fails = 0; const t0 = Date.now();
   for (const n of names) {
-    const g = await openGame(browser, { tg: n === 'shop' || n === 'pickaxe' }), res = [];
+    const g = await openGame(browser, { tg: ['shop', 'pickaxe', 'cloudGlitch'].includes(n), cloud: n === 'cloudGlitch' }), res = [];
     const ok = (cond, what, info = '') => res.push([!!cond, what, info]);
     try { await SCEN[n](g, ok) } catch (e) { res.push([false, 'сценарий упал', e.message.split('\n')[0]]) }
     await g.p.waitForTimeout(300); await g.p.screenshot({ path: path.join(OUT, n + '.png') });

@@ -28,16 +28,71 @@ const gSet = (key, val) => new Promise(res => {
   try { localStorage.setItem('tl_' + key, val); res(true) } catch (_) { res(false) }
 });
 const newSeed = () => 1 + (Math.random() * 2147483000 | 0);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- сервер, журнал и защита сохранения ----------
+   журнал: игра коротко сообщает серверу, что происходит у игрока (запуск, загрузка, ошибки, вылеты, переезды, покупки);
+   владелец читает его в боте командой /log. резервная копия сохранения — на сервере и в памяти телефона:
+   если облако Телеграма при загрузке ответило пусто или битым, игра берёт копию, а не начинает с нуля поверх прогресса */
+const SERVER = 'https://trashlottery-pay.balltwist02.workers.dev';
+const TGW = window.Telegram && window.Telegram.WebApp, TG_ID = !!(TGW && TGW.initData);
+const srvPost = (path, body) => fetch(SERVER + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: TGW.initData, ...body }), keepalive: true }).then(r => r.json());
+const LOG = {                                                    // очередь хранится и в памяти телефона: не отправленное до вылета уйдёт при следующем запуске
+  q: (() => { try { return JSON.parse(localStorage.getItem('tl_logq') || '[]').slice(-80) } catch (_) { return [] } })(),
+  keep() { try { localStorage.setItem('tl_logq', JSON.stringify(this.q)) } catch (_) { } },
+  add(kind, data) { this.q.push([Date.now(), kind, data == null ? '' : String(data).slice(0, 500)]); if (this.q.length > 80) this.q.splice(0, this.q.length - 80); this.keep() },
+  async flush() { if (!TG_ID || !this.q.length || this.busy) return; this.busy = true; const ev = this.q.slice(0, 50);
+    try { const r = await srvPost('/api/log', { events: ev }); if (r && r.ok) { this.q.splice(0, ev.length); this.keep() } } catch (_) { } this.busy = false },
+};
+window.addEventListener('error', e => LOG.add('error', `${e.message} @ ${String(e.filename || '').split('/').pop()}:${e.lineno}`));
+window.addEventListener('unhandledrejection', e => LOG.add('error', 'promise: ' + (e.reason && (e.reason.message || e.reason))));
+setInterval(() => LOG.flush(), 15000);
+{ // вылет: прошлый запуск не дошёл ни до «свернул», ни до «закрыл» (на айфоне так выглядит выгрузка страницы из памяти)
+  let was = null; try { was = localStorage.getItem('tl_alive'); localStorage.setItem('tl_alive', String(Date.now())) } catch (_) { }
+  if (was) LOG.add('crash', 'прошлый запуск: ' + new Date(+was).toLocaleString('ru-RU'));
+  document.addEventListener('visibilitychange', () => { try { if (document.hidden) localStorage.removeItem('tl_alive'); else localStorage.setItem('tl_alive', String(Date.now())) } catch (_) { }
+    if (document.hidden) { LOG.add('hide', ''); LOG.flush() } });
+}
+LOG.add('start', [TGW ? `${TGW.platform || '?'} tg${TGW.version || '?'}` : 'браузер', 'игра ' + ((document.querySelector('script[src*="main.js"]') || {}).src || '').split('v=')[1],
+  GCLOUD ? 'облако Телеграма' : TG_ID ? 'память телефона (облако недоступно)' : 'память браузера', `${innerWidth}×${innerHeight}`].join(' · '));
+const lsGet = k => { try { return localStorage.getItem(k) } catch (_) { return null } }, lsSet = (k, v) => { try { localStorage.setItem(k, v) } catch (_) { } };
+const validHead = h => h && h.v === GAME_V && h.pl && RAR[h.pl.r];
+const parseItems = strs => { const items = []; for (const s of strs) for (const r of (s || '').split(';')) { const [type, ...n] = r.split(','), a = n.map(Number); if (type && a.length === 7 && !a.some(isNaN)) items.push([type, ...a]) } return items };
+async function loadBackup() {                                    // самая свежая годная копия: с сервера или из памяти телефона
+  const cands = [];
+  try { const l = JSON.parse(lsGet('tl_bak') || 'null'); if (l) cands.push({ ...l, from: 'память телефона' }) } catch (_) { }
+  if (TG_ID) try { const r = await Promise.race([srvPost('/api/restore', {}), sleep(6000)]); if (r && r.game) cands.push({ ...r, from: 'сервер' }) } catch (_) { }
+  let best = null;
+  for (const c of cands) { let h = null; try { h = JSON.parse(c.game.head) } catch (_) { } if (validHead(h) && (!best || c.t > best.t)) best = { ...c, h } }
+  return best;
+}
 async function loadGame() {
   const fresh = ok => ({ v: GAME_V, c: 0, p: 0, pl: { r: 'g', s: newSeed(), n: 1, h: 1 }, d: null, u: [], st: { f: 0, e: 0 }, w: null, nx: null, items: [], fresh: true, ok });
-  const v = await gGet(['game']); if (!v) return fresh(false);           // хранилище не ответило — играем, но не пишем, чтобы не затереть прогресс
-  let h = null; try { h = v.game ? JSON.parse(v.game) : null } catch (_) { }
-  if (!h || h.v !== GAME_V || !h.pl || !RAR[h.pl.r]) return fresh(true);
-  const items = [];
-  if (h.n) {
-    const w = await gGet([...Array(h.n).keys()].map(i => 'game_' + i)); if (!w) return { ...fresh(false) };
-    for (let i = 0; i < h.n; i++) for (const r of (w['game_' + i] || '').split(';')) { const [type, ...n] = r.split(','), a = n.map(Number); if (type && a.length === 7 && !a.some(isNaN)) items.push([type, ...a]) }
+  const fromBackup = b => { LOG.add('restore', `${b.from}, копия от ${new Date(b.t).toLocaleString('ru-RU')}: участок №${b.h.pl.n}, монет ${b.h.c}`);
+    return { ...b.h, u: b.h.u || [], st: b.h.st || { f: 0, e: 0 }, items: parseItems(b.game.items || []), houseBak: b.house || '', fresh: true, ok: true } };   // fresh — сразу записать обратно в облако
+  let v = null, h = null, why = '';
+  for (let k = 0; k < 3 && !h; k++) {                            // облако на секунду ответило ошибкой или пусто — спрашиваем ещё раз
+    if (k) await sleep(800);
+    v = await gGet(['game']);
+    if (!v) { why = 'хранилище не ответило'; continue }
+    if (!v.game) { why = 'пусто'; continue }
+    try { h = JSON.parse(v.game) } catch (_) { h = null } if (!validHead(h)) { h = null; why = 'не читается: ' + v.game.slice(0, 120) }
   }
+  if (!h) {
+    const b = await loadBackup(); if (b) return fromBackup(b);
+    LOG.add('load', why + (v ? '' : ' — играем без сохранения'));
+    if (why !== 'пусто') return fresh(false);                     // хранилище молчит или сохранение битое — ничего не перезаписываем
+    if (lsGet('tl_played') && (+lsGet('tl_empty') || 0) < 2) { lsSet('tl_empty', String((+lsGet('tl_empty') || 0) + 1)); return fresh(false) }   // тут уже играли — пустое облако подозрительно; на третий раз подряд верим
+    return fresh(true);                                           // новый игрок
+  }
+  lsSet('tl_empty', '0');
+  let items = [];
+  if (h.n) {
+    let w = null; for (let k = 0; k < 3 && !w; k++) { if (k) await sleep(800); w = await gGet([...Array(h.n).keys()].map(i => 'game_' + i)) }
+    if (!w) { const b = await loadBackup(); if (b) return fromBackup(b); LOG.add('load', 'вещи не загрузились — играем без сохранения'); return fresh(false) }
+    items = parseItems([...Array(h.n).keys()].map(i => w['game_' + i]));
+  }
+  LOG.add('load', `участок №${h.pl.n} (${RAR[h.pl.r].name}), монет ${h.c}, вещей ${items.length}`);
   return { ...h, u: h.u || [], st: h.st || { f: 0, e: 0 }, items, fresh: false, ok: true };
 }
 /* слои нового участка: полосы материалов по глубине, свои у каждой редкости, плюс пещеры; ниже дна — 10 слоёв камня */

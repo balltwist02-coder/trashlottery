@@ -19,10 +19,19 @@ async function saveGame(force, items) {
   if (cur) parts.push(cur);
   head.n = parts.length; GSAVE.busy = true;
   const ok = (await Promise.all(parts.map((p, i) => gSet('game_' + i, p)))).every(Boolean) && await gSet('game', JSON.stringify(head));
-  GSAVE.busy = false; if (ok) GSAVE.sig = sig; return ok;
+  GSAVE.busy = false;
+  if (ok) { GSAVE.sig = sig; lsSet('tl_played', '1'); if (GCLOUD) lsSet('tl_bak', JSON.stringify({ t: Date.now(), game: { head: JSON.stringify(head), items: recs }, house: houseRecs().join(';') })); bakServer(head, recs) }
+  else if (performance.now() - (GSAVE.failT || -1e9) > 60e3) { GSAVE.failT = performance.now(); LOG.add('save_fail', `заголовок ${JSON.stringify(head).length} симв., кусков ${parts.length}`) }
+  return ok;
+}
+/* копия сохранения на сервере — не чаще раза в 2 минуты (и сразу, когда игру свернули) */
+function bakServer(head, recs, now) {
+  if (!TG_ID || GAME.moving) return;
+  if (!now && performance.now() - (GSAVE.bakT || -1e9) < 120e3) return; GSAVE.bakT = performance.now();
+  srvPost('/api/backup', { game: { head: JSON.stringify(head), items: recs }, house: houseRecs().join(';') }).catch(() => { });
 }
 setInterval(() => saveGame(false), 3000);
-document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(true) });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { GSAVE.bakT = -1e9; saveGame(true) } });   // свернули — сохраняем и копию на сервер
 if (GAME.ok && GAME.fresh) saveGame(true);
 
 /* ---------- карта: рулетка участков ----------
@@ -147,6 +156,7 @@ function plotIcon(r) {
     const veil = h('div', 'mv-veil', 'Переезжаем на новый участок…'); document.body.append(veil);
     GAME.pl = GAME.nx; GAME.nx = null; GAME.moving = true; GAME.u = []; GAME.st = { f: 0, e: 0 }; SPOTS.forEach(s => s.state = 0);
     await saveGame(true, []);                                     // вещи, брошенные на старом участке, остаются там; дом переезжает с Кирью
+    LOG.add('move', `на участок №${GAME.pl.n} (${RAR[GAME.pl.r].name})`); await LOG.flush(); lsSet('tl_alive', ''); try { localStorage.removeItem('tl_alive') } catch (_) { }
     location.reload();
   }
   go.addEventListener('click', async () => {

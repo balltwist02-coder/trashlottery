@@ -44,7 +44,7 @@ async function payStars(product, got, done) {
     const st = await new Promise(res => tg.openInvoice(r.link, res));
     if (st !== 'paid') { if (st === 'failed') toast('Оплата не прошла'); return false }
     haptic('medium'); toast('Оплата прошла — получаем покупку…', 2);
-    for (let k = 0; k < 8; k++) { await new Promise(w => setTimeout(w, k ? 1500 : 600)); if (await srvSync() && got()) { done(); saveGame(true); return true } }
+    for (let k = 0; k < 8; k++) { await new Promise(w => setTimeout(w, k ? 1500 : 600)); if (await srvSync() && got()) { done(); saveGame(true); LOG.add('buy', product); return true } }
     toast('Оплата прошла — покупка появится через минуту', 3); setTimeout(srvSync, 30000); return true;
   } catch (e) { toast('Не получилось открыть оплату — попробуй позже'); return false }
 }
@@ -93,4 +93,4 @@ const SHOPUI = { render() { }, dot() { } };
   srvSync().then(taxTick); setInterval(taxTick, 5000); setInterval(srvSync, 5 * 60e3);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) srvSync() });   // вернулся в игру — свериться с сервером
 }
-Object.assign(window.__dbg, { taxDue, taxAmount, plotOdds, taxTick, srvSync, SRV, SHOPUI, digHit, SMS, d });
+Object.assign(window.__dbg, { LOG, taxDue, taxAmount, plotOdds, taxTick, srvSync, SRV, SHOPUI, digHit, SMS, d });

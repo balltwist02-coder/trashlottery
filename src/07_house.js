@@ -169,10 +169,11 @@ const stSet = (key, val, cb) => { if (cloud) { try { cloud.setItem(key, val, e =
 const inHouse = p => p.y > HF - .4 && p.y < HF + 2.4 && INSIDE.some(r => inR(r, p.x, p.z, .1));
 function houseItems() { return trash.filter(t => t.active && t.body && !t.held && TYPES[t.type] && inHouse(t.body.position)) }
 const r3 = v => Math.round(v * 1000) / 1000;
+const houseRecs = (items = houseItems()) => items.map(t => { const p = t.g.position, q = t.g.quaternion; return [t.type, r3(p.x), r3(p.y), r3(p.z), r3(q.x), r3(q.y), r3(q.z), r3(q.w)].join(',') });
 function saveHouse(force) {
   if (!SAVE.loaded || SAVE.busy) return;
   const items = houseItems(); if (!force && items.some(t => t.body.sleepState !== CANNON.Body.SLEEPING)) return;   // ждём, пока всё уляжется
-  const recs = items.map(t => { const p = t.g.position, q = t.g.quaternion; return [t.type, r3(p.x), r3(p.y), r3(p.z), r3(q.x), r3(q.y), r3(q.z), r3(q.w)].join(',') });
+  const recs = houseRecs(items);
   const sig = recs.map(r => r.split(',').slice(0, 4).map((v, i) => i ? Math.round(+v * 20) : v).join()).sort().join(';');   // сдвиг меньше 5 см не считаем
   if (sig === SAVE.sig) return;
   const parts = []; let cur = '';
@@ -183,16 +184,26 @@ function saveHouse(force) {
   parts.forEach((p, i) => stSet('house_' + i, p, done));
   stSet('house', JSON.stringify({ v: SAVE_V, n: parts.length }), done);
 }
+/* загрузка дома. хранилище не ответило — дом не сохраняем до перезапуска (иначе пустой дом затёр бы настоящий);
+   игра восстановилась из копии — берём дом оттуда же */
+function placeHouse(strs) {
+  for (const s of strs) for (const r of (s || '').split(';')) {
+    const [type, ...n] = r.split(','), a = n.map(Number); if (!TYPES[type] || a.length !== 7 || a.some(isNaN)) continue;
+    const t = makeTrash(type, a[0], a[1], a[2], 0, -1); t.g.quaternion.set(a[3], a[4], a[5], a[6]).normalize(); t.g.updateMatrixWorld(true); activate(t);
+  }
+  SAVE.loaded = true; SAVE.sig = ''; SAVE.t = performance.now();
+}
+const stGetTry = (keys, cb, k = 0) => stGet(keys, v => v || k >= 2 ? cb(v) : setTimeout(() => stGetTry(keys, cb, k + 1), 800));
 function loadHouse() {
-  stGet(['house'], v => {
-    let head = null; try { head = v && v.house ? JSON.parse(v.house) : null } catch (_) { }
+  if (GAME.houseBak != null) { placeHouse([GAME.houseBak]); saveHouse(true); return }
+  stGetTry(['house'], v => {
+    if (!v) { LOG.add('load', 'дом: хранилище не ответило — дом не сохраняется до перезапуска'); return }
+    let head = null; try { head = v.house ? JSON.parse(v.house) : null } catch (_) { }
+    if (v.house && !head) { LOG.add('load', 'дом: сохранение не читается — не трогаем'); return }
     if (!head || head.v !== SAVE_V || !head.n) { SAVE.loaded = true; return }   // сохранения нет (или чужой версии) — начинаем с пустого дома
-    stGet([...Array(head.n).keys()].map(i => 'house_' + i), w => {
-      if (w) for (let i = 0; i < head.n; i++) for (const r of (w['house_' + i] || '').split(';')) {
-        const [type, ...n] = r.split(','), a = n.map(Number); if (!TYPES[type] || a.length !== 7 || a.some(isNaN)) continue;
-        const t = makeTrash(type, a[0], a[1], a[2], 0, -1); t.g.quaternion.set(a[3], a[4], a[5], a[6]).normalize(); t.g.updateMatrixWorld(true); activate(t);
-      }
-      SAVE.loaded = true; SAVE.sig = ''; SAVE.t = performance.now();
+    stGetTry([...Array(head.n).keys()].map(i => 'house_' + i), w => {
+      if (!w) { LOG.add('load', 'дом: вещи не загрузились — дом не сохраняется до перезапуска'); return }
+      placeHouse([...Array(head.n).keys()].map(i => w['house_' + i]));
     });
   });
 }
