@@ -238,7 +238,7 @@ const SCEN = {
   async loot({ p }, ok) {
     const g = await p.evaluate(() => { const D = window.__dbg, pl = D.GAME.pl, types = D.trash.filter(t => t.layer > 0).map(t => t.type);
       return { lv: pl.lv, k: pl.k, n: types.length, tire: types.includes('tire'), skel: types.includes('skeleton'), sig: types.join() } });
-    ok(g.lv === 1 && g.k === 't' && g.n > 10 && g.tire && g.skel, 'новый участок собран по таблице находок v1: мусор, шина, скелет', JSON.stringify({ lv: g.lv, k: g.k, n: g.n }));
+    ok(g.lv === 2 && g.k === 't' && g.n > 10 && g.tire && g.skel, 'новый участок собран по последней таблице находок: мусор, шина, скелет', JSON.stringify({ lv: g.lv, k: g.k, n: g.n }));
     await p.evaluate(() => window.__dbg.saveGame(true)); await reload(p);
     const g2 = await p.evaluate(() => window.__dbg.trash.filter(t => t.layer > 0).map(t => t.type).join());
     ok(g2 === g.sig, 'после перезапуска в земле то же самое');
@@ -252,6 +252,21 @@ const SCEN = {
       const n0 = D.trash.filter(t => t.active).length; const t = T.spawn('testBox', 4.5, .4, 4.5); D.breakTrash(t);
       return { add: D.trash.filter(t => t.active).length - n0, types: D.trash.filter(t => t.active).slice(-3).map(t => t.type).join() } });
     ok(c.add === 3 && c.types === 'coffee,tin,beer', 'контейнер разбит — из него выпали три вещи', JSON.stringify(c));
+  },
+  async items2({ p }, ok) {
+    // новые вещи: в ряд на дне ямы рядом с Кирью — для глаза (скриншот), и проверка, что падают, ложатся и покупаются торговцем
+    const NEW = ['beam', 'brick', 'radiator', 'slipper', 'boot', 'coal', 'gold'];
+    await p.evaluate(N => { const D = window.__dbg; T.put(2.5, 2.5); D.CH.yaw = Math.PI * .75; D.CH.face.set(Math.sin(D.CH.yaw), 0, Math.cos(D.CH.yaw));
+      N.forEach((k, i) => T.spawn(k, 2.9 + (i % 4) * .6, .5, 3.1 + (i / 4 | 0) * .8, .4)) }, NEW);
+    await p.waitForTimeout(3500);
+    const r = await p.evaluate(N => { const D = window.__dbg; return N.map(k => { const t = D.trash.find(t => t.type === k && t.active && t.layer === 0);
+      return { k, cat: !!D.CATS[D.TYPES[k].cat], price: D.PRICE[k] > 0, y: t ? +t.body.position.y.toFixed(2) : null, sleep: t ? t.body.sleepState === 2 : false } }) }, NEW);
+    ok(r.every(x => x.cat && x.price), 'у новых вещей есть категория и цена', JSON.stringify(r.filter(x => !x.cat || !x.price)));
+    ok(r.every(x => x.y !== null && x.y > -.05 && x.y < .5), 'новые вещи упали и лежат на земле', JSON.stringify(r.map(x => x.k + ':' + x.y)));
+    await p.screenshot({ path: path.join(OUT, 'items2.png') });
+    await p.evaluate(() => { const c = window.__dbg.cam; c.zoom *= 2.6; c.updateProjectionMatrix() }); await p.waitForTimeout(400);
+    await p.screenshot({ path: path.join(OUT, 'items2_zoom.png') });
+    await p.evaluate(() => { const c = window.__dbg.cam; c.zoom /= 2.6; c.updateProjectionMatrix() });
   },
   async phone({ p }, ok) {
     await p.evaluate(() => window.__dbg.openPhone()); const on = await until(p, () => window.__dbg.PH.on && window.__dbg.PH.k > .9, 6000);

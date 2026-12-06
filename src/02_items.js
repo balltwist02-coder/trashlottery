@@ -305,6 +305,11 @@ const LOOTS = {
     items: [['coffee', 'earn', 26, 1], ['tin', 'earn', 20, 1], ['beer', 'earn', 12, 1], ['glass', 'earn', 10, 1], ['milk', 'earn', 10, 1], ['pipe', 'earn', 22, 1]],
     once: [['tire', 5, 9], ['skeleton', 9, 9]],
   },
+  2: { // + брусок, кирпич, батарея, тапок, сапог, уголь, золото (02_items2.js)
+    items: [['coffee', 'earn', 26, 1], ['tin', 'earn', 20, 1], ['beer', 'earn', 12, 1], ['glass', 'earn', 10, 1], ['milk', 'earn', 10, 1], ['pipe', 'earn', 22, 1],
+      ['beam', 'earn', 9, 1], ['brick', 'earn', 11, 1], ['slipper', 'earn', 7, 1], ['boot', 'earn', 6, 2], ['radiator', 'earn', 5, 3], ['coal', 'earn', 7, 6], ['gold', 'earn', 2, 10]],
+    once: [['tire', 5, 9], ['skeleton', 9, 9]],
+  },
 };
 /* где предмет лежит в земле: foot — сколько клеток занимает ([2,2] — квадрат, [2,1] — вдоль или поперёк), align — ровно по клетке */
 function placeBuried(type, z) {
