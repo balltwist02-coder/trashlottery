@@ -33,11 +33,6 @@ function openShop() {
     const btn = document.createElement('button'); btn.className = 'buy'; const cc = document.createElement('i'); icon(COINI, COINP, cc); btn.append(cc, ' ' + w.price);
     btn.setAttribute('aria-label', 'Купить: ' + w.name + ' за ' + w.price); if (coins < w.price) btn.classList.add('poor');
     btn.addEventListener('click', () => buy(w, btn)); row.appendChild(btn); shoplist.appendChild(row) }
-  const sl = document.createElement('div'); sl.className = 'sells'; sl.innerHTML = '<h3>Скупаю</h3>';   // что торговец берёт в корзину и почём
-  for (const [type, p] of Object.entries(PRICE)) { const r = document.createElement('div'); r.className = 'sell';
-    const ic = document.createElement('i'); ic.className = 'sic'; wareIcon(type, ic); const nm = document.createElement('span'); nm.textContent = TYPES[type].name;
-    const pr = document.createElement('b'), cc = document.createElement('i'); icon(COINI, COINP, cc); pr.append(cc, String(p)); r.append(ic, nm, pr); sl.appendChild(r) }
-  shoplist.appendChild(sl);
   document.getElementById('shopsay').textContent = coins ? '«Мусор — в корзину, монеты — сюда. Что берёшь?»' : '«Пустые карманы? Неси мусор в корзину — заплачу.»';
   shopwrap.hidden = false; shopclose.focus(); haptic('light');
 }

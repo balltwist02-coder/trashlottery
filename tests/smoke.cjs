@@ -7,6 +7,19 @@ const path = require('path'), fs = require('fs');
 const ROOT = path.resolve(__dirname, '..'), CACHE = path.join(__dirname, '.cache'), OUT = path.join(__dirname, 'out');
 const PAGE = process.env.PAGE || 'index.html';
 
+// помощники внутри страницы (ставятся заново после перезагрузки)
+const HELPERS = () => {
+    const D = window.__dbg;
+    window.T = {
+      dig(n) { for (let L = 0; L < n; L++) for (let a = 0; a < D.ACT.length; a++) if (D.d[a] === D.cur()) D.digCell(a) },
+      spawn(type, x, y, z, ry = 0) { const t = D.makeTrash(type, x, y, z, ry, 0); D.activate(t); return t },
+      put(x, z) { const CH = D.CH; CH.x = x; CH.z = z; CH.y = D.floorY(D.ACT.findIndex(([i, j]) => x >= i && x < i + 1 && z >= j && z < j + 1)) },
+      hold(type) { const CH = D.CH, t = this.spawn(type, CH.x - .5, CH.y + .3, CH.z); window.__held = t;
+        D.setTool('glove'); CH.face.set(-1, 0, 0); CH.yaw = -Math.PI / 2; D.grabItem(t); return t },
+      joy(x, y) { D.joy.x = x; D.joy.y = y },
+      st() { const CH = D.CH; return { x: CH.x, y: CH.y, z: CH.z, yaw: CH.yaw, up: CH.up || 0, state: CH.state } },
+    };
+};
 async function openGame(browser, opt = {}) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, deviceScaleFactor: 1 });
   const p = await ctx.newPage(), errors = [];
@@ -48,24 +61,15 @@ async function openGame(browser, opt = {}) {
   });
   await p.goto('http://game/' + PAGE);
   await p.waitForFunction(() => window.__dbg && window.__dbg.CH && window.__dbg.makeTrash, null, { timeout: 30000 });
-  await p.waitForTimeout(2500);
-  // помощники внутри страницы
-  await p.evaluate(() => {
-    const D = window.__dbg;
-    window.T = {
-      dig(n) { for (let L = 0; L < n; L++) for (let a = 0; a < D.ACT.length; a++) if (D.d[a] === D.cur()) D.digCell(a) },
-      spawn(type, x, y, z, ry = 0) { const t = D.makeTrash(type, x, y, z, ry, 0); D.activate(t); return t },
-      put(x, z) { const CH = D.CH; CH.x = x; CH.z = z; CH.y = D.floorY(D.ACT.findIndex(([i, j]) => x >= i && x < i + 1 && z >= j && z < j + 1)) },
-      hold(type) { const CH = D.CH, t = this.spawn(type, CH.x - .5, CH.y + .3, CH.z); window.__held = t;
-        D.setTool('glove'); CH.face.set(-1, 0, 0); CH.yaw = -Math.PI / 2; D.grabItem(t); return t },
-      joy(x, y) { D.joy.x = x; D.joy.y = y },
-      st() { const CH = D.CH; return { x: CH.x, y: CH.y, z: CH.z, yaw: CH.yaw, up: CH.up || 0, state: CH.state } },
-    };
-  });
+  await p.waitForFunction(() => document.getElementById('boot').hidden, null, { timeout: 20000 });   // заставка ушла
+  await p.waitForTimeout(500);
+  await p.evaluate(HELPERS);
   return { p, ctx, errors, srv };
 }
 const J = { px: [.7, .7], mx: [-.7, -.7], pz: [-.7, .7], mz: [.7, -.7] };   // джойстик: куда идёт Кирью по осям мира (+x, −x, +z, −z)
 async function walk(p, dir, ms) { await p.evaluate(([x, y]) => T.joy(x, y), J[dir]); await p.waitForTimeout(ms); await p.evaluate(() => T.joy(0, 0)); await p.waitForTimeout(150); return p.evaluate(() => T.st()) }
+async function reload(p) { await p.reload(); await p.waitForFunction(() => window.__dbg && window.__dbg.makeTrash, null, { timeout: 30000 });
+  await p.waitForFunction(() => document.getElementById('boot').hidden, null, { timeout: 20000 }); await p.waitForTimeout(500); await p.evaluate(HELPERS) }
 const until = (p, fn, ms, arg) => p.waitForFunction(fn, arg, { timeout: ms, polling: 100 }).then(() => true, () => false);
 
 const SCEN = {
@@ -166,7 +170,7 @@ const SCEN = {
     ok(srv.pick === 1 && dd.pk === 1 && dd.d.filter(v => v > 0).length === 4 && dd.d[0] && dd.d[1] && dd.d[4] && dd.d[5], 'кирка 2×2 куплена на сервере, один удар вскрыл квадрат 2×2', JSON.stringify(dd));
   },
   async cloudGlitch({ p, srv }, ok) {
-    const load = async () => { await p.reload(); await p.waitForFunction(() => window.__dbg && window.__dbg.makeTrash, null, { timeout: 30000 }); await p.waitForTimeout(2500) };
+    const load = () => reload(p);
     const cs = () => p.evaluate(() => localStorage.getItem('cs_game') || '');
     await p.evaluate(() => { T.put(4.5, 4.5); T.dig(3) }); await p.waitForTimeout(1500);
     ok(await p.evaluate(() => window.__dbg.saveGame(true)), 'прогресс записан в облако (3 слоя)');
@@ -185,6 +189,69 @@ const SCEN = {
     await p.evaluate(() => window.__dbg.LOG.flush()); await p.waitForTimeout(500);
     const kinds = srv.log.map(e => e[1]);
     ok(kinds.includes('start') && kinds.includes('crash') && kinds.includes('restore') && kinds.includes('load'), 'журнал дошёл до сервера: запуск, вылет, загрузка, восстановление', [...new Set(kinds)].join(','));
+  },
+  async start({ p }, ok) {
+    const s = await p.evaluate(() => ({ tool: [...document.querySelectorAll('.tool')].filter(b => b.getAttribute('aria-pressed') === 'true').length, t: performance.now() }));
+    ok(s.tool === 0, 'при запуске ни один инструмент не выбран');
+    ok(s.t > 3000, 'заставка держалась не меньше 3 секунд и ушла', Math.round(s.t) + ' мс');
+    await p.screenshot({ path: path.join(OUT, 'start.png') });
+    await p.evaluate(() => window.__dbg.openShop()); await p.waitForTimeout(300);
+    const sh = await p.evaluate(() => ({ wares: document.querySelectorAll('#shoplist .ware').length, sells: document.querySelectorAll('#shoplist .sell, #shoplist .sells').length }));
+    ok(sh.wares === 2 && sh.sells === 0, 'в лавке только товары, без списка скупки', JSON.stringify(sh));
+    await p.screenshot({ path: path.join(OUT, 'shop_wares.png') });
+  },
+  async spot({ p }, ok) {
+    // 1) ушёл на поверхность в угол — после перезапуска там же
+    await p.evaluate(() => { T.dig(3); T.put(-1.2, 4.6); const D = window.__dbg; D.CH.y = 0; D.CH.yaw = 1; D.CH.face.set(Math.sin(1), 0, Math.cos(1)) }); await p.waitForTimeout(800);
+    const a = await p.evaluate(() => T.st()); ok(await p.evaluate(() => window.__dbg.saveGame(true)), 'сохранилось');
+    await reload(p); let b = await p.evaluate(() => T.st());
+    ok(Math.hypot(a.x - b.x, a.z - b.z) < .05 && Math.abs(a.y - b.y) < .05 && Math.abs(b.yaw - 1) < .05, 'на поверхности в углу — после перезапуска там же', JSON.stringify([a, b].map(o => [o.x, o.y, o.z].map(v => +v.toFixed(2)))));
+    ok(await p.evaluate(() => window.__dbg.cur()) === 3, 'раскопки на месте');
+    // 2) место стало недоступным (сохранение подправлено: точка в воздухе над ямой) — центр участка
+    await p.evaluate(() => { window.__dbg.GAME.ok = false; const g = JSON.parse(localStorage.getItem('tl_game')); g.ps = [3.5, 0, 3.5, 0]; localStorage.setItem('tl_game', JSON.stringify(g)) });
+    await reload(p); b = await p.evaluate(() => T.st());
+    ok(Math.abs(b.x - 4.5) < .1 && b.y < -2, 'точка повисла над ямой — Кирью на дне ямы, а не в воздухе', JSON.stringify(b));
+  },
+  async drag({ p }, ok) {
+    // яма: первый слой снят везде, у правого ряда клеток (x 5..6) — ещё один: там ступенька вниз
+    await p.evaluate(() => { const D = window.__dbg; T.dig(1); for (let a = 0; a < D.ACT.length; a++) if (D.ACT[a][0] === 5) D.digCell(a);
+      T.put(2.5, 4.3); const CH = D.CH; CH.yaw = Math.PI / 2; CH.face.set(1, 0, 0);
+      const y = D.floorY(D.ACT.findIndex(([i, j]) => i === 3 && j === 4)); window.__tire = T.spawn('tire', 3.95, y + .3, 4.3) });
+    await p.waitForTimeout(2500);
+    const t0 = await p.evaluate(() => { const D = window.__dbg; D.setTool('glove'); D.grabItem(window.__tire); return { x: window.__tire.body.position.x, drag: !!D.CH.drag } });
+    ok(t0.drag, 'шину не поднять, но перчаткой Кирью её хватает волоком');
+    // тянет на себя (пятится влево)
+    const s0 = await p.evaluate(() => T.st()); const s1 = await walk(p, 'mx', 1200);
+    const t1 = await p.evaluate(() => window.__tire.body.position.x);
+    ok(t1 < t0.x - .15 && Math.abs(s1.yaw - Math.PI / 2) < .05, 'тянет шину за собой, пятясь — лицом к ней, не разворачиваясь', JSON.stringify({ t0: +t0.x.toFixed(2), t1: +t1.toFixed(2), yaw: +s1.yaw.toFixed(2) }));
+    ok(s0.x - s1.x < 1.5 * 1.2 * .5, 'с волоком идёт медленно', (s0.x - s1.x).toFixed(2));
+    await p.screenshot({ path: path.join(OUT, 'drag.png') });
+    // толкает вправо — у ступеньки вниз (x = 5) шина останавливается
+    await walk(p, 'px', 6000);
+    const e = await p.evaluate(() => { const b = window.__tire.body, L = window.__tire.local; return { right: b.position.x + Math.max(L.max.x, L.max.z), y: b.position.y } });
+    ok(e.right < 5.12, 'у ступеньки вниз шина дальше не едет', JSON.stringify(e));
+    // отпустил — шина снова обычная
+    await p.evaluate(() => window.__dbg.act()); await p.waitForTimeout(800);
+    const r = await p.evaluate(() => ({ held: !!window.__dbg.CH.held, drag: !!window.__dbg.CH.drag, dyn: window.__tire.body.type === 1 }));
+    ok(!r.held && !r.drag && r.dyn, 'отпустил — шина лежит', JSON.stringify(r));
+  },
+  async loot({ p }, ok) {
+    const g = await p.evaluate(() => { const D = window.__dbg, pl = D.GAME.pl, types = D.trash.filter(t => t.layer > 0).map(t => t.type);
+      return { lv: pl.lv, k: pl.k, n: types.length, tire: types.includes('tire'), skel: types.includes('skeleton'), sig: types.join() } });
+    ok(g.lv === 1 && g.k === 't' && g.n > 10 && g.tire && g.skel, 'новый участок собран по таблице находок v1: мусор, шина, скелет', JSON.stringify({ lv: g.lv, k: g.k, n: g.n }));
+    await p.evaluate(() => window.__dbg.saveGame(true)); await reload(p);
+    const g2 = await p.evaluate(() => window.__dbg.trash.filter(t => t.layer > 0).map(t => t.type).join());
+    ok(g2 === g.sig, 'после перезапуска в земле то же самое');
+    // старый участок (до таблиц, без lv) собирается по-старому
+    await p.evaluate(() => { const D = window.__dbg; D.GAME.ok = false; const s = JSON.parse(localStorage.getItem('tl_game')); delete s.pl.lv; delete s.pl.k; localStorage.setItem('tl_game', JSON.stringify(s)) });
+    await reload(p);
+    const g3 = await p.evaluate(() => ({ lv: window.__dbg.GAME.pl.lv, n: window.__dbg.trash.filter(t => t.layer > 0).length }));
+    ok(g3.lv === undefined && g3.n > 10, 'старый участок без версии таблицы — по-старому', JSON.stringify(g3));
+    // контейнер: разбил — внутри вываливается что-то ещё
+    const c = await p.evaluate(() => { const D = window.__dbg; D.TYPES.testBox = { ...D.TYPES.pipe, breaks: true, pieces: [], drops: ['coffee', 'tin', 'beer'] };
+      const n0 = D.trash.filter(t => t.active).length; const t = T.spawn('testBox', 4.5, .4, 4.5); D.breakTrash(t);
+      return { add: D.trash.filter(t => t.active).length - n0, types: D.trash.filter(t => t.active).slice(-3).map(t => t.type).join() } });
+    ok(c.add === 3 && c.types === 'coffee,tin,beer', 'контейнер разбит — из него выпали три вещи', JSON.stringify(c));
   },
   async phone({ p }, ok) {
     await p.evaluate(() => window.__dbg.openPhone()); const on = await until(p, () => window.__dbg.PH.on && window.__dbg.PH.k > .9, 6000);

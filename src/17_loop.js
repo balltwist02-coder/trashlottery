@@ -104,7 +104,7 @@ if (GAME.w) buildWorms();
 if (!Q.s) setTimeout(qSend, 4500);                              // Кудзуя-сан пишет первым (или следующую просьбу после перезапуска)
 resize(); addEventListener('resize', resize); if (tg && tg.onEvent) tg.onEvent('viewportChanged', resize);
 window.__dbg = { THREE, scene, cam, shopG, SHOP, openShop, addCoins, revealShop, basketTake, nearShop, get coins() { return coins }, digCell, LG, computeLight, lightAt, updateLight, grabItem, dropItem, tap, sun, renderer, CH, act, joy, d, trash, blocks, world, settle, updateTrash, cur, removeBlock, activate, breakTrash, setTool, grabs, LADS, KIT, mountLadder, KIRYU, LC, LAD };
-requestAnimationFrame(frame);
+BOOT.step(65); requestAnimationFrame(frame);
 
 /* ---------- оплата звёздами Telegram — через наш сервер ----------
    сервер создаёт ссылку на оплату и сам записывает прошедшие платежи; магазин — в src/19_shop.js */

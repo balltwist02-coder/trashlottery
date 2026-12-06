@@ -184,7 +184,7 @@ const TYPES = {
       part(g, new THREE.CylinderGeometry(.15, .15, .3, 10), [red, lid, lid], 0, .15, 0);
       part(g, new THREE.CylinderGeometry(.153, .153, .09, 10, 1, true), band, 0, .15, 0) },
     shapes: () => [[new CANNON.Cylinder(.15, .15, .3, 10), [0, .15, 0]]] },
-  pipe: { name: 'Ржавая труба', cat: 'metal', size: 2, mass: 2, breaks: true, pieces: [['pipeHalf', [-.43, 0, 0]], ['pipeHalf', [.43, 0, 0]]],
+  pipe: { name: 'Ржавая труба', cat: 'metal', size: 2, mass: 2, foot: [2, 1], breaks: true, pieces: [['pipeHalf', [-.43, 0, 0]], ['pipeHalf', [.43, 0, 0]]],
     build(g) { pipeMesh(g, 1.7, 17) },
     shapes: () => rod(1.7) },
   lantern: { name: 'Фонарь', cat: 'gear', size: 1, mass: .8, light: 15,
@@ -208,24 +208,24 @@ const TYPES = {
   beer: { name: 'Банка пива', cat: 'bytovoy', size: 1, mass: .5,
     build(g) { beerCan(g) },
     shapes: () => [[new CANNON.Cylinder(.105, .105, .36, 10), [0, .18, 0]]] },
-  glass: { name: 'Зелёная бутылка', cat: 'bytovoy', size: 1, mass: .8,
+  glass: { name: 'Зелёная бутылка', cat: 'bytovoy', size: 1, mass: .8, align: true,
     build(g) { const s = new THREE.Group(); s.scale.setScalar(.9); g.add(s); glassBottle(s) },   // на 10% меньше исходной
     shapes: () => [[new CANNON.Cylinder(.1125, .1125, .504, 10), [-.189, .1125, 0], QZ90], [new CANNON.Cylinder(.062, .062, .378, 8), [.252, .1125, 0], QZ90]] },
   milk: { name: 'Пакет молока', cat: 'bytovoy', size: 1, mass: .4,
     build(g) { milkCarton(g) },
     shapes: () => [[new CANNON.Box(new CANNON.Vec3(.065, .14, .065)), [0, .14, 0]]] },
-  tire: { name: 'Огромная шина', cat: 'rubber', size: 4, mass: 10, heavy: 'Слишком тяжёлая — даже не сдвинуть. Разруби ломом', breaks: true, brokeMsg: 'Шина разрублена пополам', chips: TIRE_CHIPS,
+  tire: { name: 'Огромная шина', cat: 'rubber', size: 4, mass: 10, foot: [2, 2], heavy: 'Не поднять — только тащить волоком. Или разруби ломом', drag: true, breaks: true, brokeMsg: 'Шина разрублена пополам', chips: TIRE_CHIPS,
     pieces: [['tireHalf', [0, 0, 0], 0, [0, 0, 1]], ['tireHalf', [0, 0, 0], Math.PI, [0, 0, -1]]],
     build(g) { tireArc(g, 0, TAU) },
     shapes: () => tireShapes(0, TAU) },
-  tireHalf: { name: 'Половина шины', cat: 'rubber', size: 2, mass: 5, heavy: 'Всё ещё тяжело — разруби ещё раз', breaks: true, brokeMsg: 'Половина шины разрублена', chips: TIRE_CHIPS,
+  tireHalf: { name: 'Половина шины', cat: 'rubber', size: 2, mass: 5, heavy: 'Всё ещё не поднять — тащи волоком или разруби ещё раз', drag: true, breaks: true, brokeMsg: 'Половина шины разрублена', chips: TIRE_CHIPS,
     pieces: [['tireQuarter', [0, 0, 0], 0, [.7, 0, .7]], ['tireQuarter', [0, 0, 0], -ZR, [-.7, 0, .7]]],
     build(g) { tireArc(g, 0, Math.PI) },
     shapes: () => tireShapes(0, Math.PI) },
   tireQuarter: { name: 'Кусок шины', cat: 'rubber', size: 1, mass: 2,
     build(g) { tireArc(g, 0, ZR) },
     shapes: () => tireShapes(0, ZR) },
-  skeleton: { name: 'Скелет Егора Филатова', cat: 'bones', size: 2, mass: 3, breaks: true, brokeMsg: 'Егор Филатов разобран на части', chips: ['#e9e0c6', '#c4b692', '#8c8170'],
+  skeleton: { name: 'Скелет Егора Филатова', cat: 'bones', size: 2, mass: 3, foot: [2, 1], breaks: true, brokeMsg: 'Егор Филатов разобран на части', chips: ['#e9e0c6', '#c4b692', '#8c8170'],
     pieces: Object.entries(SKEL).map(([k, [ox, , push]]) => [k, [ox, 0, 0], 0, push]),
     build(g) { for (const [ox, fn] of Object.values(SKEL)) { const p = new THREE.Group(); p.position.x = ox; g.add(p); fn(p) } },
     shapes: () => Object.entries(SKEL_SHAPES).flatMap(([k, f]) => f().map(([sh, o]) => [sh, [o[0] + SKEL[k][0], o[1], o[2]]])) },
@@ -265,7 +265,7 @@ function makeTrash(type, x, y, z, ry, layer) {
   g.traverse(o => { if (o.isMesh) { o.userData.t = t; o.castShadow = o.receiveShadow = true } });
   trash.push(t); return t;
 }
-function genTrash() {
+function genTrashV0() {                                        // участки, созданные до таблиц находок (без pl.lv): ровно как было, иначе у них перемешался бы мусор
   const cellOk = (i, j, z) => code(i, j, z) !== '.', pick = () => PIT0 + (Math.random() * (PIT1 - PIT0) | 0);
   const place = (type, z) => {
     let x, zz, ry;
@@ -288,6 +288,56 @@ function genTrash() {
   }
   for (let k = 0, z = 5 + (Math.random() * 9 | 0); k < 6 && !place('tire', z); k++, z++);        // огромная шина — одна на участок
   for (let k = 0, z = 9 + (Math.random() * 9 | 0); k < 6 && !place('skeleton', z); k++, z = Math.min(DIG - 1, z + 1));   // скелет — тоже один, поглубже
+}
+/* ---------- что закопано на участке (новые участки, pl.lv ≥ 1) ----------
+   роль предмета: earn — мусор на продажу, furn — мебель для дома, art — артефакт (квестовая находка), gear — снаряжение Кирью.
+   тип участка (pl.k) задаёт, какой роли сколько: на мусорном — в основном мусор, на мебельном — мебель, на артефактном — артефакты.
+   таблицы находок по версиям: участок помнит версию (pl.lv), с которой его создали, и всегда собирается по ней —
+   поэтому ДОБАВЛЯЯ ПРЕДМЕТ, НЕ ПРАВЬ СТАРУЮ ВЕРСИЮ: скопируй последнюю в новый номер, правь копию и подними LOOT_V (он в 00_start.js) */
+const ROLES = { earn: 'Заработок', furn: 'Мебель', art: 'Артефакт', gear: 'Снаряжение' };
+const PLOT_KINDS = {
+  t: { name: 'Мусорный', w: { earn: 90, furn: 7, art: 3 } },
+  f: { name: 'Мебельный', w: { earn: 30, furn: 60, art: 10 } },
+  a: { name: 'Артефактный', w: { earn: 35, furn: 15, art: 50 } },
+};
+const LOOTS = {
+  1: { // [тип, роль, вес внутри роли, с какого слоя]; одно на участок: [тип, с какого слоя, разброс слоёв]
+    items: [['coffee', 'earn', 26, 1], ['tin', 'earn', 20, 1], ['beer', 'earn', 12, 1], ['glass', 'earn', 10, 1], ['milk', 'earn', 10, 1], ['pipe', 'earn', 22, 1]],
+    once: [['tire', 5, 9], ['skeleton', 9, 9]],
+  },
+};
+/* где предмет лежит в земле: foot — сколько клеток занимает ([2,2] — квадрат, [2,1] — вдоль или поперёк), align — ровно по клетке */
+function placeBuried(type, z) {
+  const T = TYPES[type], [fw, fd] = T.foot || [1, 1], cellOk = (i, j) => code(i, j, z) !== '.', n = PIT1 - PIT0;
+  let x, zz, ry;
+  if (fw === 2 && fd === 2) { const a = PIT0 + (Math.random() * (n - 1) | 0), b = PIT0 + (Math.random() * (n - 1) | 0);
+    if (![[0, 0], [1, 0], [0, 1], [1, 1]].every(([p, q]) => cellOk(a + p, b + q))) return false; x = a + 1; zz = b + 1; ry = rnd(0, 6.28) }
+  else if (fw === 2) { const along = Math.random() < .5, a = PIT0 + (Math.random() * (n - 1) | 0), b = PIT0 + (Math.random() * n | 0), flip = Math.random() < .5 ? Math.PI : 0;
+    if (along) { if (!cellOk(a, b) || !cellOk(a + 1, b)) return false; x = a + 1; zz = b + .5; ry = flip }
+    else { if (!cellOk(b, a) || !cellOk(b, a + 1)) return false; x = b + .5; zz = a + 1; ry = Math.PI / 2 + flip } }
+  else { const [i, j] = ACT[Math.random() * ACT.length | 0]; if (!cellOk(i, j)) return false;
+    if (T.align) { x = i + .5; zz = j + .5; ry = (Math.random() * 4 | 0) * ZR + rnd(-.1, .1) } else { x = i + .5 + rnd(-.15, .15); zz = j + .5 + rnd(-.15, .15); ry = rnd(0, 6.28) } }
+  const t = makeTrash(type, x, -(z + 1) * BH + .01, zz, ry, z); t.g.visible = false;
+  const cells = new Set();
+  t.g.traverse(o => { if (!o.isMesh) return; const bb = new THREE.Box3().setFromObject(o, true);
+    for (let a = 0; a < ACT.length; a++) { const [i, j] = ACT[a]; if (bb.max.x > i + .03 && bb.min.x < i + .97 && bb.max.z > j + .03 && bb.min.z < j + .97) cells.add(a) } });
+  t.cells = [...cells]; return true;
+}
+function lootPick(L, kind, z) {                                // роль по типу участка, потом предмет по весу; роли без предметов (пока) — мусор
+  const W = (PLOT_KINDS[kind] || PLOT_KINDS.t).w, pool = role => L.items.filter(([, r, , z0]) => r === role && z >= z0);
+  let r = Math.random() * Object.values(W).reduce((a, b) => a + b, 0), role = 'earn';
+  for (const [k, w] of Object.entries(W)) { if ((r -= w) < 0) { role = k; break } }
+  let P = pool(role); if (!P.length) P = pool('earn'); if (!P.length) return null;
+  let q = Math.random() * P.reduce((a, e) => a + e[2], 0); for (const e of P) if ((q -= e[2]) < 0) return e[0];
+  return P[P.length - 1][0];
+}
+function genTrash() {
+  const pl = GAME.pl, L = LOOTS[pl.lv]; if (!L) return genTrashV0();
+  for (let z = 1; z < DIG; z++) for (let n = 0; n < 2; n++) {    // на слой — до двух предметов; шанс зависит от редкости участка
+    if (Math.random() >= RAR[pl.r].trash) continue;
+    const type = lootPick(L, pl.k, z); if (type) placeBuried(type, z);
+  }
+  for (const [type, z0, spread] of L.once) for (let k = 0, z = z0 + (Math.random() * spread | 0); k < 6 && !placeBuried(type, Math.min(DIG - 1, z)); k++, z++);
 }
 function setGrey(t, on) { if (!t.grey) t.grey = GREY.clone(); t.g.traverse(o => { if (o.isMesh) o.material = on ? t.grey : t.colors.get(o) }) }
 let LOADING = false;                                           // восстановление из сохранения — без «Найдено!» и счётчиков

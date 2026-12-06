@@ -78,7 +78,7 @@ world.addBody(chP);
 function digCell(a) {
   const [i, j] = ACT[a], z = d[a], b = blocks.get(i + ',' + j + ',' + z), k = b ? b.k : 'З';
   removeBlock(i, j, z); burst(i + .5, -z * BH, j + .5, CRUMB[k] || CRUMB[k[0]] || CRUMB['З'], 16);
-  d[a]++; ensureBodies(); settle(); updateTrash(); haptic('light'); CH.swing = .3;
+  d[a]++; LOG.dug = (LOG.dug || 0) + 1; ensureBodies(); settle(); updateTrash(); haptic('light'); CH.swing = .3;
   if (z >= 1) SMS.unlock('stranger');                         // начали второй слой — СМС с неизвестного номера
   if (!SHOP.revealed && ACT.some(([ci, cj], q) => cj === PIT0 && ci >= SHOP.i0 && ci < SHOP.i1 && d[q] > SHOP.z0)) revealShop();
 }
@@ -97,7 +97,7 @@ function act() {
   if (CH.held && CH.held.type === 'ladder') { const L = ladderAhead(); if (L) { placeLadder(L.s, L.k, L.z); return } if (tool === 'glove' && rackNear()) { useRack(); return } }
   if (CH.held && CH.held.type === 'tin') { const s = spotAhead(); if (s && s.state) { useSpot(s); return } }   // пустую банку — к разрыхлённым червям
   if (tool === 'glove') {                                      // перчатка: поднять предмет перед собой или поставить тот, что в руках
-    if (CH.held) { if (CH.held.type !== 'ladder' && nearTable(.6)) putOnTable(); else dropItem(); return }
+    if (CH.held) { if (CH.held.type !== 'ladder' && !CH.drag && nearTable(.6)) putOnTable(); else dropItem(); return }
     const t = nearItem(t => !TYPES[t.type].heavy) || nearItem(t => true), lt = !t && ladderInReach();
     if (t) grabItem(t); else if (rackNear()) useRack(); else if (lt) takeLadder(lt); else shakeTool('glove'); return }
   if (CH.held) { busy(); return }                              // руки заняты: ни копать, ни ломать
@@ -125,6 +125,7 @@ function nearItem(ok) {                                        // ближайш
 }
 /* перчатка: предмет поднимается к груди и едет вместе с персонажем; повторное действие ставит его перед собой */
 function grabItem(t) {
+  if (TYPES[t.type].drag) { startDrag(t); return }               // не поднять — тащит волоком
   const hv = TYPES[t.type].heavy; if (hv) { shakeTool('glove'); haptic('warn'); toast(hv === true ? 'Слишком тяжёлая — даже не сдвинуть' : hv); return }
   const b = t.body; t.held = true; CH.held = t; t.hinted = false; CH.grip = null; CH.up = 0; CH.upW = 0; CH.upAsk = 0;
   { const L = t.local, a = (L.max.z - L.min.z) > (L.max.x - L.min.x) * 1.15 ? ZR : 0, b = a ? 0 : ZR, f = r => holdFreeAt(t, CH.x, CH.y, CH.z, CH.yaw, r) || upFreeAt(t, CH.x, CH.y, CH.z, CH.yaw, r);

@@ -11,8 +11,9 @@ async function saveGame(force, items) {
   if (!GAME.ok) { if (!GSAVE.warned) { GSAVE.warned = true; toast('Сохранение не загрузилось — прогресс этой сессии не запишется') } return false }
   if (GSAVE.busy || GAME.moving && !items) return false;          // переезд: пишем только запись нового участка, остальное ждёт перезагрузки
   const recs = items || gameItems();
-  const head = { v: GAME_V, c: coins, p: GAME.p, pl: GAME.pl, d: GAME.moving ? ACT.map(() => 0) : d.slice(), u: GAME.u, st: GAME.st, w: SPOTS.map(s => s.state | 0), nx: GAME.nx, lad: GAME.moving ? [] : [...LADS.keys()], rk: GAME.moving ? null : KIT.rk, q: Q, tx: GAME.tx, lk: GAME.lk | 0, pk: GAME.pk | 0, bag: BAG.items.map(it => [it.t.type, it.c[0], it.c.length > 1 ? it.c[1] : -1]) };
-  const sig = JSON.stringify(head) + '|' + recs.map(r => r.split(',').slice(0, 4).map((v, i) => i ? Math.round(+v * 20) : v).join()).sort().join(';');
+  if (!GAME.moving) chSpot();
+  const head = { v: GAME_V, c: coins, p: GAME.p, pl: GAME.pl, d: GAME.moving ? ACT.map(() => 0) : d.slice(), u: GAME.u, st: GAME.st, w: SPOTS.map(s => s.state | 0), nx: GAME.nx, lad: GAME.moving ? [] : [...LADS.keys()], rk: GAME.moving ? null : KIT.rk, q: Q, tx: GAME.tx, lk: GAME.lk | 0, pk: GAME.pk | 0, bag: BAG.items.map(it => [it.t.type, it.c[0], it.c.length > 1 ? it.c[1] : -1]), ps: GAME.moving ? null : GAME.ps || null };
+  const sig = JSON.stringify({ ...head, ps: 0 }) + '|' + recs.map(r => r.split(',').slice(0, 4).map((v, i) => i ? Math.round(+v * 20) : v).join()).sort().join(';');
   if (!force && sig === GSAVE.sig) return true;
   const parts = []; let cur = '';
   for (const r of recs) { if (cur.length + r.length + 1 > 4000) { parts.push(cur); cur = '' } cur += (cur ? ';' : '') + r }
@@ -24,12 +25,28 @@ async function saveGame(force, items) {
   else if (performance.now() - (GSAVE.failT || -1e9) > 60e3) { GSAVE.failT = performance.now(); LOG.add('save_fail', `заголовок ${JSON.stringify(head).length} симв., кусков ${parts.length}`) }
   return ok;
 }
+/* место Кирью: запоминаем, только когда он стоит на твёрдом (не на лестнице, не в прыжке); само перемещение сохранение не запускает —
+   место пишется вместе с ближайшим сохранением и всегда, когда игру сворачивают */
+function chSpot() {
+  if (CH.state !== 'walk') return; const h = groundAt(CH.x, CH.z, CH.y);
+  if (h !== null && Math.abs(h - CH.y) < .05) GAME.ps = [r3(CH.x), r3(CH.y), r3(CH.z), Math.round(CH.yaw * 100) / 100];
+}
+{ // при загрузке ставим Кирью туда, где он был, если там по-прежнему можно стоять; иначе — центр участка
+  const ps = GAME.ps; let put = false;
+  if (Array.isArray(ps) && ps.length === 4 && !ps.some(v => typeof v !== 'number' || isNaN(v))) {
+    const [x, y, z, yw] = ps, h = groundAt(x, z, y + .1);
+    if (h !== null && Math.abs(h - y) < .3 && !kitHit(x, z, h + .5)) { CH.x = x; CH.z = z; CH.y = h; CH.yaw = yw; CH.face.set(Math.sin(yw), 0, Math.cos(yw)); put = true }
+  }
+  if (ps && !put) LOG.add('load', 'место Кирью недоступно — ставим в центр');
+}
 /* копия сохранения на сервере — не чаще раза в 2 минуты (и сразу, когда игру свернули) */
 function bakServer(head, recs, now) {
   if (!TG_ID || GAME.moving) return;
   if (!now && performance.now() - (GSAVE.bakT || -1e9) < 120e3) return; GSAVE.bakT = performance.now();
   srvPost('/api/backup', { game: { head: JSON.stringify(head), items: recs }, house: houseRecs().join(';') }).catch(() => { });
 }
+LOG.c0 = coins; LOG.z0 = cur();
+LOG.sum = () => { const m = performance.now() / 60000 | 0; return `с запуска ${m} мин · выкопано блоков ${LOG.dug | 0} · слой ${LOG.z0}→${cur()} · монет ${LOG.c0}→${coins}` + (GAME.ok ? '' : ' · прогресс не сохраняется') };
 setInterval(() => saveGame(false), 3000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { GSAVE.bakT = -1e9; saveGame(true) } });   // свернули — сохраняем и копию на сервер
 if (GAME.ok && GAME.fresh) saveGame(true);
@@ -70,7 +87,6 @@ const PLOT_ODDS = [['g', 70], ['b', 25], ['p', 5]], GUAR = 10, SPIN_STARS = 20, 
 .rl.arrest .rl-strip{filter:grayscale(.85) brightness(.55)}
 .rl-go.tax{background:#d8262c;color:#fff}
 .rl-luck{color:#7fe07a;font-weight:700}
-.mv-veil{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:#0b0f16;color:#e9f0ee;font:700 16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 `; document.head.appendChild(st) }
 
 /* значок участка: срез земли — трава, слои по редкости, рамка цветом редкости */
@@ -134,7 +150,7 @@ function plotIcon(r) {
   async function spin() {
     if (spinning || GAME.nx || taxDue()) return; spinning = true; renderButton();
     const r = roll(await takeLuck()); GAME.p = r === 'p' ? 0 : GAME.p + 1;   // удачу списывает сервер; каждая крутка — одна удача
-    GAME.nx = { r, s: newSeed(), n: GAME.pl.n + 1 }; saveGame(true);          // результат записан до анимации
+    GAME.nx = { r, s: newSeed(), n: GAME.pl.n + 1, lv: LOOT_V, k: 't' }; saveGame(true);          // результат записан до анимации
     const AT = 42, TOTAL = 48, jit = (Math.random() - .5) * CW * .7; fillStrip(r, AT, TOTAL);
     const x1 = offsetFor(AT, jit), T = 5200, t0 = performance.now(); let lastK = -1; res.textContent = '';
     strip.style.transform = 'translateX(0px)';
@@ -153,9 +169,10 @@ function plotIcon(r) {
   }
   async function move() {
     if (!GAME.nx) return; go.disabled = true;
-    const veil = h('div', 'mv-veil', 'Переезжаем на новый участок…'); document.body.append(veil);
-    GAME.pl = GAME.nx; GAME.nx = null; GAME.moving = true; GAME.u = []; GAME.st = { f: 0, e: 0 }; SPOTS.forEach(s => s.state = 0);
+    BOOT.show('Переезжаем на новый участок…');
+    GAME.pl = GAME.nx; GAME.nx = null; GAME.moving = true; GAME.ps = null; GAME.u = []; GAME.st = { f: 0, e: 0 }; SPOTS.forEach(s => s.state = 0);
     await saveGame(true, []);                                     // вещи, брошенные на старом участке, остаются там; дом переезжает с Кирью
+    BOOT.step(60); try { sessionStorage.setItem('tl_moving', '1') } catch (_) { }
     LOG.add('move', `на участок №${GAME.pl.n} (${RAR[GAME.pl.r].name})`); await LOG.flush(); lsSet('tl_alive', ''); try { localStorage.removeItem('tl_alive') } catch (_) { }
     location.reload();
   }
@@ -180,3 +197,25 @@ Object.assign(window.__dbg, { GAME, saveGame, digAll: () => { for (let k = 0; k 
 // для автопроверок (tests/): создать вещь, мешок, телефон, проверки переноски — игре это ничем не мешает
 Object.assign(window.__dbg, { makeTrash, TYPES, CATS, PRICE, BAG, BC, bagOpen, bagClose, floorY, ACT, holdFreeAt, upFreeAt, trashOverlap, openPhone, closePhone, PH, SMS });
 Object.defineProperty(window.__dbg, 'VCAM', { get: () => VCAM });   // живая ссылка: Object.assign скопировал бы только текущее значение
+
+/* ---------- заставка: убираем, когда мир собран — дом загружен, вещи перестали падать и катиться ----------
+   не раньше BOOT_MIN (чтобы не мелькала) и не позже BOOT_MAX (что-то вечно качается — всё равно пускаем) */
+const BOOT_MIN = 3000, BOOT_MIN_MOVE = 1500, BOOT_MAX = 12000;
+Object.assign(BOOT, {
+  t0: performance.now(),
+  show(text) { const el = this.el; if (!el) return; document.getElementById('boott').textContent = text; this.bar.style.transition = 'none'; this.bar.style.width = '3%';
+    el.hidden = false; void el.offsetWidth; this.bar.style.transition = ''; el.classList.remove('out'); this.step(25) },
+  done() { if (!this.el || this.el.classList.contains('out')) return; this.step(100); this.left = performance.now();
+    setTimeout(() => { this.el.classList.add('out'); setTimeout(() => { if (this.el.classList.contains('out')) this.el.hidden = true }, 500) }, 250) },
+});
+if (BOOT.el) {
+  const move = !!BOOT.el.dataset.move, t0 = performance.now();
+  const tick = () => {
+    const t = performance.now(), live = trash.filter(x => x.active && x.body && !x.held), calm = live.filter(x => x.body.sleepState === CANNON.Body.SLEEPING || x.body.velocity.lengthSquared() < .004);
+    const house = SAVE.loaded || t - t0 > 6000, frac = live.length ? calm.length / live.length : 1;
+    BOOT.step(65 + 30 * Math.min(frac, (t - t0) / (move ? BOOT_MIN_MOVE : BOOT_MIN)) * (house ? 1 : .6));
+    if (t > BOOT_MAX || (t > (move ? BOOT_MIN_MOVE : BOOT_MIN) && house && frac > .97)) { BOOT.done(); LOG.add('boot', `заставка ${(t / 1000).toFixed(1)} с` + (t > BOOT_MAX ? ' (не дождались, пока всё уляжется)' : '')); return }
+    setTimeout(tick, 150);
+  };
+  tick();
+}

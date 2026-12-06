@@ -443,25 +443,28 @@ function stepChar(dt) {
     } else { CH.x = A.x0 + (A.x1 - A.x0) * k; CH.z = A.z0 + (A.z1 - A.z0) * k; CH.y = A.y0 + (A.y1 - A.y0) * k * k + .16 * Math.sin(Math.PI * k) }
     if (k >= 1) { CH.y = A.y1; CH.state = 'walk'; CH.land = .14; haptic(A.kind === 'down' ? 'medium' : 'light') }
   } else if (CH.y > fl + .005 && !(CH.state !== 'fall' && CH.y - fl < STEP_UP)) {   // по лестнице вниз идём, а не падаем                               // под ногами выкопали блок — падаем
+    if (CH.drag) dropItem(true);                                // пол ушёл из-под ног — волок отпускает
     CH.state = 'fall'; CH.vy -= 22 * dt; CH.y = Math.max(fl, CH.y + CH.vy * dt);
     if (CH.y <= fl) { if (CH.vy < -4) haptic('medium'); CH.vy = 0; CH.land = .16; CH.state = 'walk' }
   } else {
     CH.y = fl; CH.vy = 0; if (CH.state === 'fall') CH.state = 'walk';
     if (m < .15) { if (CH.state !== 'walk') CH.state = 'walk'; CH.t = 0 }
     else {
-      CH.face.copy(dir);
-      const step = SPEED * m * dt * (CH.held ? (TYPES[CH.held.type].mass > 1 ? .65 : .85) : 1); let blocked = null, push = null;
+      if (!CH.drag) CH.face.copy(dir);                          // волок: стоит лицом к вещи и тянет её за собой, пятясь или боком
+      const step = SPEED * m * dt * (CH.drag ? DRAG_SPEED : CH.held ? (TYPES[CH.held.type].mass > 1 ? .65 : .85) : 1); let blocked = null, push = null;
       for (const ax of ['x', 'z']) {                           // по осям отдельно — вдоль стенки можно скользить
         const dv = dir[ax] * step; if (Math.abs(dv) < 1e-6) continue;
         const nx = ax === 'x' ? CH.x + dv : CH.x, nz = ax === 'z' ? CH.z + dv : CH.z, px = ax === 'x' ? nx + Math.sign(dv) * R : nx, pz = ax === 'z' ? nz + Math.sign(dv) * R : nz;
         const h = groundAt(px, pz, fl);
         if (h === null || kitHit(px, pz, fl)) { if (Math.abs(dir[ax]) > .55) push = new THREE.Vector3(ax === 'x' ? Math.sign(dv) : 0, 0, ax === 'z' ? Math.sign(dv) : 0); continue }   // край мира, высокая стенка, стеллаж, ящик
         if (Math.abs(h - fl) < STEP_UP) {
-          const HT = CH.held; if (holdBlocks(HT)) { if (!holdFreeAt(HT, nx, h, nz, CH.yaw)) CH.upAsk = .3;   // впереди вещь не пройдёт — поднять над головой
+          const HT = CH.held; if (CH.drag) { if (Math.abs(h - fl) > .03 || !dragFree(HT, nx, fl, nz, CH.yaw)) continue }   // волок — только по ровному
+          else if (holdBlocks(HT)) { if (!holdFreeAt(HT, nx, h, nz, CH.yaw)) CH.upAsk = .3;   // впереди вещь не пройдёт — поднять над головой
             if (!carryMoveOk(HT, CH.x, fl, CH.z, CH.yaw, nx, h, nz, CH.yaw)) continue }   // вещь в руках упёрлась — стоим
           CH.x = nx; CH.z = nz; CH.moving = true }
         else if (Math.abs(dir[ax]) > .55) blocked = { h, ad: new THREE.Vector3(ax === 'x' ? Math.sign(dv) : 0, 0, ax === 'z' ? Math.sign(dv) : 0) };
       }
+      if (CH.drag) { blocked = null; push = null }                // с волоком не прыгают, не залезают и не лезут на лестницу
       const pad = blocked ? blocked.ad : push, lc = pad && ladFrom(pad);                  // упёрлись в лестницу (снизу) или в край над ней (сверху) — лезем
       if (lc) { CH.lt = (CH.lt || 0) + dt; if (CH.lt > .2 && !CH.lmsg) { CH.lmsg = true; if (tryLadder(lc.s, lc.k, lc.from)) return } } else { CH.lt = 0; CH.lmsg = false }
       const kind = !lc && blocked && fl < .05 && blocked.h < .05 ? (blocked.h < fl ? 'edge' : blocked.h - fl < BH + .05 ? 'wall' : null) : null;   // прыгать и залезать — только в яме и на верх стенок
@@ -484,7 +487,8 @@ function drawChar(dt, now) {
   chG.position.set(CH.x, CH.state === 'ladder' ? CH.yd : CH.y, CH.z);
   let dy = Math.atan2(CH.face.x, CH.face.z) - CH.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); let st = dy * Math.min(1, dt * 10);
   const HT = CH.held;                                           // с вещью в руках не разворачивается сквозь стенку: поворачивает, насколько пускает
-  if (holdBlocks(HT) && CH.state === 'walk' && Math.abs(st) > 1e-4) { let ok = false;
+  if (HT && CH.drag && Math.abs(st) > 1e-4) { let ok = false; for (const f of [1, .5, .25]) if (dragFree(HT, CH.x, CH.y, CH.z, CH.yaw + st * f)) { st *= f; ok = true; break } if (!ok) st = 0 }
+  else if (holdBlocks(HT) && CH.state === 'walk' && Math.abs(st) > 1e-4) { let ok = false;
     if (!holdFreeAt(HT, CH.x, CH.y, CH.z, CH.yaw + st)) CH.upAsk = .3;
     for (const f of [1, .5, .25, .1]) if (carryMoveOk(HT, CH.x, CH.y, CH.z, CH.yaw, CH.x, CH.y, CH.z, CH.yaw + st * f)) { st *= f; ok = true; break }
     if (!ok) st = 0 }

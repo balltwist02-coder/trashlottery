@@ -8,6 +8,15 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","cannon-es":"https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"}}</script>
 <script src="3d_data.js"></script>
 <style>
+/* заставка загрузки: закрывает сборку мира, пока всё не встанет на места (тот же экран — при переезде на другой участок) */
+.boot{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:#000;color:#e9f0ee;transition:opacity .45s ease}
+.boot.out{opacity:0;pointer-events:none}
+.boot-in{width:min(72vw,300px);text-align:center}
+.boot-t{margin:0 0 12px;font:700 16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;letter-spacing:.02em}
+.boot-bar{height:10px;padding:2px;background:#000;box-shadow:inset 0 0 0 2px #e9f0ee}
+.boot-bar i{display:block;height:100%;width:3%;background:#f2c14e;transition:width .35s ease}
+.boot-tip{min-height:2.6em;margin:14px 0 0;font:12px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#8fa3ad}
+.boot-by{position:absolute;right:max(12px,env(safe-area-inset-right,0px));bottom:max(10px,env(safe-area-inset-bottom,0px));font:600 11px ui-monospace,Menlo,Consolas,monospace;color:#6d7f88;letter-spacing:.04em}
 /* Layout: full-height Telegram Mini App — pixel scene fills the whole screen; tools live in a leather pouch, bottom-left. */
 :root{
   --bg:#1b2a3a; --bar:#14202c; --slot:#22344a; --slot-edge:#2f4a66; --slot-dark:#0e1620;
@@ -35,13 +44,7 @@ canvas{position:absolute;left:50%;top:0;transform:translateX(-50%);image-renderi
 .wic{flex:none;width:44px;height:44px;display:grid;place-items:center;background:#0e0b09;border-radius:2px}
 .wic canvas{position:static;transform:none;width:40px;height:40px;image-rendering:pixelated}
 .shop{max-height:100%;overflow-y:auto}
-.sells{margin-top:12px;display:grid;grid-template-columns:1fr 1fr;column-gap:10px}
-.sells h3{grid-column:1/-1;margin:0 0 4px;font:600 11px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
-.sell{display:flex;align-items:center;gap:6px;padding:2px 0;font:12px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg);box-shadow:inset 0 1px 0 #2a221b}
 .sic canvas{display:block;position:static;transform:none;width:40px;height:40px;image-rendering:pixelated}
-.sell span{flex:1;min-width:0}
-.sell b{display:flex;align-items:center;gap:4px;font:800 14px ui-monospace,Menlo,Consolas,monospace;color:#ffe08a;font-variant-numeric:tabular-nums}
-.sell b i canvas{display:block;position:static;transform:none;width:14px;height:14px;image-rendering:pixelated}
 .wtx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .wtx b{font:600 14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg)}
 .wtx span{font:12px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--muted)}
@@ -95,6 +98,8 @@ canvas{position:absolute;left:50%;top:0;transform:translateX(-50%);image-renderi
 </style>
 </head>
 <body>
+<div class="boot" id="boot" role="status" aria-live="polite"><div class="boot-in"><p class="boot-t" id="boott">Загрузка…</p><div class="boot-bar"><i id="bootbar"></i></div><p class="boot-tip" id="boottip"></p></div><span class="boot-by">created by m0gnom</span></div>
+<script>try{if(sessionStorage.getItem('tl_moving')){document.getElementById('boott').textContent='Переезжаем на новый участок…';document.getElementById('boot').dataset.move='1';sessionStorage.removeItem('tl_moving')}}catch(_){}setTimeout(function(){document.getElementById('boot').classList.add('out')},25000)</script>
 <div class="app">
   <div class="stage" id="stage">
     <canvas id="bg" aria-hidden="true" style="pointer-events:none"></canvas>
@@ -139,6 +144,6 @@ canvas{position:absolute;left:50%;top:0;transform:translateX(-50%);image-renderi
   </div>
 </div>
 
-<script type="module" src="3d_main.js?v=55"></script>
+<script type="module" src="3d_main.js?v=57"></script>
 </body>
 </html>

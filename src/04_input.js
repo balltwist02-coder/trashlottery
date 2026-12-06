@@ -70,6 +70,11 @@ function breakTrash(t) {
     activate(h); const dir = q.vmult(new CANNON.Vec3(...push)), hv = TYPES[kind].heavy ? .5 : 1;
     h.body.velocity.set(dir.x * 1.1 * hv, 1.2 * hv + .2, dir.z * 1.1 * hv);
   }
+  if (T0.drops) {                                              // контейнер: внутри что-то было — вываливается из середины
+    const list = typeof T0.drops === 'function' ? T0.drops() : T0.drops;
+    list.forEach((kind, k) => { const a = k / list.length * 6.28 + Math.random(), h = makeTrash(kind, b.position.x + Math.cos(a) * .12, b.position.y + .15 + k * .08, b.position.z + Math.sin(a) * .12, rnd(0, 6.28), -1);
+      activate(h); h.body.velocity.set(Math.cos(a) * .9, 1.6, Math.sin(a) * .9); h.body.angularVelocity.set(rnd(-3, 3), rnd(-3, 3), rnd(-3, 3)) });
+  }
   const p = b.position; burst(p.x, p.y + .1, p.z, T0.chips || ['#8a4b2a', '#a35a2c', '#5f7f9e', '#c9d3dc'], 22, .8);
   haptic('heavy'); toast(T0.brokeMsg || 'Сломал: ' + T0.name.toLowerCase(), 2);
 }

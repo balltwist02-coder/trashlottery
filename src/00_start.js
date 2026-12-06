@@ -15,7 +15,7 @@ const RAR = {
   b: { name: 'Синий', col: '#4a90ff', layers: 27, trash: .7, tier: 1 },       // так что новой редкости достаточно дать уровень
   p: { name: 'Фиолетовый', col: '#b65cff', layers: 35, trash: .8, tier: 2 },
 };
-const GAME_V = 1;
+const GAME_V = 1, LOOT_V = 1;                  // LOOT_V — последняя версия таблицы находок (02_items.js): новые участки собираются по ней
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
 const GCLOUD = (() => { const w = window.Telegram && window.Telegram.WebApp; return w && w.initData && w.CloudStorage && w.isVersionAtLeast && w.isVersionAtLeast('6.9') ? w.CloudStorage : null })();
 const gGet = keys => new Promise(res => {
@@ -27,6 +27,11 @@ const gSet = (key, val) => new Promise(res => {
   if (GCLOUD) { try { GCLOUD.setItem(key, val, e => res(!e)) } catch (_) { res(false) } return }
   try { localStorage.setItem('tl_' + key, val); res(true) } catch (_) { res(false) }
 });
+/* заставка загрузки (разметка — в html, чтобы чёрный экран был с первого мгновения): полоска идёт по этапам,
+   а убирает заставку конец файла 18 — когда дом загружен и вещи улеглись */
+const BOOT = { el: document.getElementById('boot'), bar: document.getElementById('bootbar'),
+  step(p) { if (this.bar) this.bar.style.width = Math.max(parseFloat(this.bar.style.width) || 0, p) + '%' } };
+BOOT.step(15);
 const newSeed = () => 1 + (Math.random() * 2147483000 | 0);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -51,7 +56,7 @@ setInterval(() => LOG.flush(), 15000);
   let was = null; try { was = localStorage.getItem('tl_alive'); localStorage.setItem('tl_alive', String(Date.now())) } catch (_) { }
   if (was) LOG.add('crash', 'прошлый запуск: ' + new Date(+was).toLocaleString('ru-RU'));
   document.addEventListener('visibilitychange', () => { try { if (document.hidden) localStorage.removeItem('tl_alive'); else localStorage.setItem('tl_alive', String(Date.now())) } catch (_) { }
-    if (document.hidden) { LOG.add('hide', ''); LOG.flush() } });
+    if (document.hidden) { LOG.add('hide', LOG.sum ? LOG.sum() : ''); LOG.flush() } else LOG.add('back', '') });
 }
 LOG.add('start', [TGW ? `${TGW.platform || '?'} tg${TGW.version || '?'}` : 'браузер', 'игра ' + ((document.querySelector('script[src*="main.js"]') || {}).src || '').split('v=')[1],
   GCLOUD ? 'облако Телеграма' : TG_ID ? 'память телефона (облако недоступно)' : 'память браузера', `${innerWidth}×${innerHeight}`].join(' · '));
@@ -67,7 +72,7 @@ async function loadBackup() {                                    // самая �
   return best;
 }
 async function loadGame() {
-  const fresh = ok => ({ v: GAME_V, c: 0, p: 0, pl: { r: 'g', s: newSeed(), n: 1, h: 1 }, d: null, u: [], st: { f: 0, e: 0 }, w: null, nx: null, items: [], fresh: true, ok });
+  const fresh = ok => ({ v: GAME_V, c: 0, p: 0, pl: { r: 'g', s: newSeed(), n: 1, h: 1, lv: LOOT_V, k: 't' }, d: null, u: [], st: { f: 0, e: 0 }, w: null, nx: null, items: [], fresh: true, ok });
   const fromBackup = b => { LOG.add('restore', `${b.from}, копия от ${new Date(b.t).toLocaleString('ru-RU')}: участок №${b.h.pl.n}, монет ${b.h.c}`);
     return { ...b.h, u: b.h.u || [], st: b.h.st || { f: 0, e: 0 }, items: parseItems(b.game.items || []), houseBak: b.house || '', fresh: true, ok: true } };   // fresh — сразу записать обратно в облако
   let v = null, h = null, why = '';
@@ -80,10 +85,11 @@ async function loadGame() {
   }
   if (!h) {
     const b = await loadBackup(); if (b) return fromBackup(b);
-    LOG.add('load', why + (v ? '' : ' — играем без сохранения'));
-    if (why !== 'пусто') return fresh(false);                     // хранилище молчит или сохранение битое — ничего не перезаписываем
-    if (lsGet('tl_played') && (+lsGet('tl_empty') || 0) < 2) { lsSet('tl_empty', String((+lsGet('tl_empty') || 0) + 1)); return fresh(false) }   // тут уже играли — пустое облако подозрительно; на третий раз подряд верим
-    return fresh(true);                                           // новый игрок
+    if (why !== 'пусто') { LOG.add('load', why + ' — прогресс в этот раз не сохраняется'); return fresh(false) }   // хранилище молчит или сохранение битое — ничего не перезаписываем
+    if (lsGet('tl_played') && (+lsGet('tl_empty') || 0) < 2) { lsSet('tl_empty', String((+lsGet('tl_empty') || 0) + 1));   // тут уже играли — пустое облако подозрительно; на третий раз подряд верим
+      LOG.add('load', 'пусто, хотя на этом телефоне уже играли — прогресс в этот раз не сохраняется'); return fresh(false) }
+    LOG.add('load', lsGet('tl_played') ? 'пусто третий раз подряд — начинаем заново' : 'пусто — новый игрок');
+    return fresh(true);
   }
   lsSet('tl_empty', '0');
   let items = [];
@@ -114,7 +120,7 @@ function genPlot(r, seed) {
   for (let z = 0; z < 10; z++) out.push([0, 1, 2].map(() => ['К', 'К', 'К']));
   return out;
 }
-const GAME = await loadGame();
+const GAME = await loadGame(); BOOT.step(40);
 if (!GAME.tx || !(GAME.tx.until > 0)) { const now = Date.now(); GAME.tx = { t0: now, until: now + 30 * 864e5, L: [] } }   // налог на землю: срок — через месяц от первого запуска (магазин — src/19_shop.js)
 const PLOT = GAME.pl.h ? window.PLOT3D : genPlot(GAME.pl.r, GAME.pl.s), TEX = window.TEX3D;
 const N = 6, DIG = PLOT.length - 10, BOT = DIG + 10;   // ниже дна ямы — ещё 10 слоёв цельного камня, чтобы мир не обрывался            // сетка 6×6: две декоративные стенки сзади и сбоку, яма — передние 4×4; нижние 10 слоёв срезаны
@@ -162,7 +168,6 @@ toolBtns.forEach((b, k) => { const t = TOOLS[k];
   if (!t) { b.disabled = true; b.setAttribute('aria-label', 'Пустой карман'); return }
   b.setAttribute('aria-label', TOOL_NAME[t]);
   b.addEventListener('click', () => setTool(t)) });
-setTool('pick');
 /* кожаная сумка рисуется по пикселям один раз (80×90, на экране вдвое крупнее): откинутый клапан, скатанная горловина
    с ремешком и пряжкой, строчка по краю, полукольцо сбоку и 3×3 кармашка — тёмная глубина и передняя стенка со строчкой */
 function drawBag(cnv) {

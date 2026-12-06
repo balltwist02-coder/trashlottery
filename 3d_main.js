@@ -15,7 +15,7 @@ const RAR = {
   b: { name: 'Синий', col: '#4a90ff', layers: 27, trash: .7, tier: 1 },       // так что новой редкости достаточно дать уровень
   p: { name: 'Фиолетовый', col: '#b65cff', layers: 35, trash: .8, tier: 2 },
 };
-const GAME_V = 1;
+const GAME_V = 1, LOOT_V = 1;                  // LOOT_V — последняя версия таблицы находок (02_items.js): новые участки собираются по ней
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
 const GCLOUD = (() => { const w = window.Telegram && window.Telegram.WebApp; return w && w.initData && w.CloudStorage && w.isVersionAtLeast && w.isVersionAtLeast('6.9') ? w.CloudStorage : null })();
 const gGet = keys => new Promise(res => {
@@ -27,6 +27,11 @@ const gSet = (key, val) => new Promise(res => {
   if (GCLOUD) { try { GCLOUD.setItem(key, val, e => res(!e)) } catch (_) { res(false) } return }
   try { localStorage.setItem('tl_' + key, val); res(true) } catch (_) { res(false) }
 });
+/* заставка загрузки (разметка — в html, чтобы чёрный экран был с первого мгновения): полоска идёт по этапам,
+   а убирает заставку конец файла 18 — когда дом загружен и вещи улеглись */
+const BOOT = { el: document.getElementById('boot'), bar: document.getElementById('bootbar'),
+  step(p) { if (this.bar) this.bar.style.width = Math.max(parseFloat(this.bar.style.width) || 0, p) + '%' } };
+BOOT.step(15);
 const newSeed = () => 1 + (Math.random() * 2147483000 | 0);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -51,7 +56,7 @@ setInterval(() => LOG.flush(), 15000);
   let was = null; try { was = localStorage.getItem('tl_alive'); localStorage.setItem('tl_alive', String(Date.now())) } catch (_) { }
   if (was) LOG.add('crash', 'прошлый запуск: ' + new Date(+was).toLocaleString('ru-RU'));
   document.addEventListener('visibilitychange', () => { try { if (document.hidden) localStorage.removeItem('tl_alive'); else localStorage.setItem('tl_alive', String(Date.now())) } catch (_) { }
-    if (document.hidden) { LOG.add('hide', ''); LOG.flush() } });
+    if (document.hidden) { LOG.add('hide', LOG.sum ? LOG.sum() : ''); LOG.flush() } else LOG.add('back', '') });
 }
 LOG.add('start', [TGW ? `${TGW.platform || '?'} tg${TGW.version || '?'}` : 'браузер', 'игра ' + ((document.querySelector('script[src*="main.js"]') || {}).src || '').split('v=')[1],
   GCLOUD ? 'облако Телеграма' : TG_ID ? 'память телефона (облако недоступно)' : 'память браузера', `${innerWidth}×${innerHeight}`].join(' · '));
@@ -67,7 +72,7 @@ async function loadBackup() {                                    // самая �
   return best;
 }
 async function loadGame() {
-  const fresh = ok => ({ v: GAME_V, c: 0, p: 0, pl: { r: 'g', s: newSeed(), n: 1, h: 1 }, d: null, u: [], st: { f: 0, e: 0 }, w: null, nx: null, items: [], fresh: true, ok });
+  const fresh = ok => ({ v: GAME_V, c: 0, p: 0, pl: { r: 'g', s: newSeed(), n: 1, h: 1, lv: LOOT_V, k: 't' }, d: null, u: [], st: { f: 0, e: 0 }, w: null, nx: null, items: [], fresh: true, ok });
   const fromBackup = b => { LOG.add('restore', `${b.from}, копия от ${new Date(b.t).toLocaleString('ru-RU')}: участок №${b.h.pl.n}, монет ${b.h.c}`);
     return { ...b.h, u: b.h.u || [], st: b.h.st || { f: 0, e: 0 }, items: parseItems(b.game.items || []), houseBak: b.house || '', fresh: true, ok: true } };   // fresh — сразу записать обратно в облако
   let v = null, h = null, why = '';
@@ -80,10 +85,11 @@ async function loadGame() {
   }
   if (!h) {
     const b = await loadBackup(); if (b) return fromBackup(b);
-    LOG.add('load', why + (v ? '' : ' — играем без сохранения'));
-    if (why !== 'пусто') return fresh(false);                     // хранилище молчит или сохранение битое — ничего не перезаписываем
-    if (lsGet('tl_played') && (+lsGet('tl_empty') || 0) < 2) { lsSet('tl_empty', String((+lsGet('tl_empty') || 0) + 1)); return fresh(false) }   // тут уже играли — пустое облако подозрительно; на третий раз подряд верим
-    return fresh(true);                                           // новый игрок
+    if (why !== 'пусто') { LOG.add('load', why + ' — прогресс в этот раз не сохраняется'); return fresh(false) }   // хранилище молчит или сохранение битое — ничего не перезаписываем
+    if (lsGet('tl_played') && (+lsGet('tl_empty') || 0) < 2) { lsSet('tl_empty', String((+lsGet('tl_empty') || 0) + 1));   // тут уже играли — пустое облако подозрительно; на третий раз подряд верим
+      LOG.add('load', 'пусто, хотя на этом телефоне уже играли — прогресс в этот раз не сохраняется'); return fresh(false) }
+    LOG.add('load', lsGet('tl_played') ? 'пусто третий раз подряд — начинаем заново' : 'пусто — новый игрок');
+    return fresh(true);
   }
   lsSet('tl_empty', '0');
   let items = [];
@@ -114,7 +120,7 @@ function genPlot(r, seed) {
   for (let z = 0; z < 10; z++) out.push([0, 1, 2].map(() => ['К', 'К', 'К']));
   return out;
 }
-const GAME = await loadGame();
+const GAME = await loadGame(); BOOT.step(40);
 if (!GAME.tx || !(GAME.tx.until > 0)) { const now = Date.now(); GAME.tx = { t0: now, until: now + 30 * 864e5, L: [] } }   // налог на землю: срок — через месяц от первого запуска (магазин — src/19_shop.js)
 const PLOT = GAME.pl.h ? window.PLOT3D : genPlot(GAME.pl.r, GAME.pl.s), TEX = window.TEX3D;
 const N = 6, DIG = PLOT.length - 10, BOT = DIG + 10;   // ниже дна ямы — ещё 10 слоёв цельного камня, чтобы мир не обрывался            // сетка 6×6: две декоративные стенки сзади и сбоку, яма — передние 4×4; нижние 10 слоёв срезаны
@@ -162,7 +168,6 @@ toolBtns.forEach((b, k) => { const t = TOOLS[k];
   if (!t) { b.disabled = true; b.setAttribute('aria-label', 'Пустой карман'); return }
   b.setAttribute('aria-label', TOOL_NAME[t]);
   b.addEventListener('click', () => setTool(t)) });
-setTool('pick');
 /* кожаная сумка рисуется по пикселям один раз (80×90, на экране вдвое крупнее): откинутый клапан, скатанная горловина
    с ремешком и пряжкой, строчка по краю, полукольцо сбоку и 3×3 кармашка — тёмная глубина и передняя стенка со строчкой */
 function drawBag(cnv) {
@@ -611,7 +616,7 @@ const TYPES = {
       part(g, new THREE.CylinderGeometry(.15, .15, .3, 10), [red, lid, lid], 0, .15, 0);
       part(g, new THREE.CylinderGeometry(.153, .153, .09, 10, 1, true), band, 0, .15, 0) },
     shapes: () => [[new CANNON.Cylinder(.15, .15, .3, 10), [0, .15, 0]]] },
-  pipe: { name: 'Ржавая труба', cat: 'metal', size: 2, mass: 2, breaks: true, pieces: [['pipeHalf', [-.43, 0, 0]], ['pipeHalf', [.43, 0, 0]]],
+  pipe: { name: 'Ржавая труба', cat: 'metal', size: 2, mass: 2, foot: [2, 1], breaks: true, pieces: [['pipeHalf', [-.43, 0, 0]], ['pipeHalf', [.43, 0, 0]]],
     build(g) { pipeMesh(g, 1.7, 17) },
     shapes: () => rod(1.7) },
   lantern: { name: 'Фонарь', cat: 'gear', size: 1, mass: .8, light: 15,
@@ -635,24 +640,24 @@ const TYPES = {
   beer: { name: 'Банка пива', cat: 'bytovoy', size: 1, mass: .5,
     build(g) { beerCan(g) },
     shapes: () => [[new CANNON.Cylinder(.105, .105, .36, 10), [0, .18, 0]]] },
-  glass: { name: 'Зелёная бутылка', cat: 'bytovoy', size: 1, mass: .8,
+  glass: { name: 'Зелёная бутылка', cat: 'bytovoy', size: 1, mass: .8, align: true,
     build(g) { const s = new THREE.Group(); s.scale.setScalar(.9); g.add(s); glassBottle(s) },   // на 10% меньше исходной
     shapes: () => [[new CANNON.Cylinder(.1125, .1125, .504, 10), [-.189, .1125, 0], QZ90], [new CANNON.Cylinder(.062, .062, .378, 8), [.252, .1125, 0], QZ90]] },
   milk: { name: 'Пакет молока', cat: 'bytovoy', size: 1, mass: .4,
     build(g) { milkCarton(g) },
     shapes: () => [[new CANNON.Box(new CANNON.Vec3(.065, .14, .065)), [0, .14, 0]]] },
-  tire: { name: 'Огромная шина', cat: 'rubber', size: 4, mass: 10, heavy: 'Слишком тяжёлая — даже не сдвинуть. Разруби ломом', breaks: true, brokeMsg: 'Шина разрублена пополам', chips: TIRE_CHIPS,
+  tire: { name: 'Огромная шина', cat: 'rubber', size: 4, mass: 10, foot: [2, 2], heavy: 'Не поднять — только тащить волоком. Или разруби ломом', drag: true, breaks: true, brokeMsg: 'Шина разрублена пополам', chips: TIRE_CHIPS,
     pieces: [['tireHalf', [0, 0, 0], 0, [0, 0, 1]], ['tireHalf', [0, 0, 0], Math.PI, [0, 0, -1]]],
     build(g) { tireArc(g, 0, TAU) },
     shapes: () => tireShapes(0, TAU) },
-  tireHalf: { name: 'Половина шины', cat: 'rubber', size: 2, mass: 5, heavy: 'Всё ещё тяжело — разруби ещё раз', breaks: true, brokeMsg: 'Половина шины разрублена', chips: TIRE_CHIPS,
+  tireHalf: { name: 'Половина шины', cat: 'rubber', size: 2, mass: 5, heavy: 'Всё ещё не поднять — тащи волоком или разруби ещё раз', drag: true, breaks: true, brokeMsg: 'Половина шины разрублена', chips: TIRE_CHIPS,
     pieces: [['tireQuarter', [0, 0, 0], 0, [.7, 0, .7]], ['tireQuarter', [0, 0, 0], -ZR, [-.7, 0, .7]]],
     build(g) { tireArc(g, 0, Math.PI) },
     shapes: () => tireShapes(0, Math.PI) },
   tireQuarter: { name: 'Кусок шины', cat: 'rubber', size: 1, mass: 2,
     build(g) { tireArc(g, 0, ZR) },
     shapes: () => tireShapes(0, ZR) },
-  skeleton: { name: 'Скелет Егора Филатова', cat: 'bones', size: 2, mass: 3, breaks: true, brokeMsg: 'Егор Филатов разобран на части', chips: ['#e9e0c6', '#c4b692', '#8c8170'],
+  skeleton: { name: 'Скелет Егора Филатова', cat: 'bones', size: 2, mass: 3, foot: [2, 1], breaks: true, brokeMsg: 'Егор Филатов разобран на части', chips: ['#e9e0c6', '#c4b692', '#8c8170'],
     pieces: Object.entries(SKEL).map(([k, [ox, , push]]) => [k, [ox, 0, 0], 0, push]),
     build(g) { for (const [ox, fn] of Object.values(SKEL)) { const p = new THREE.Group(); p.position.x = ox; g.add(p); fn(p) } },
     shapes: () => Object.entries(SKEL_SHAPES).flatMap(([k, f]) => f().map(([sh, o]) => [sh, [o[0] + SKEL[k][0], o[1], o[2]]])) },
@@ -692,7 +697,7 @@ function makeTrash(type, x, y, z, ry, layer) {
   g.traverse(o => { if (o.isMesh) { o.userData.t = t; o.castShadow = o.receiveShadow = true } });
   trash.push(t); return t;
 }
-function genTrash() {
+function genTrashV0() {                                        // участки, созданные до таблиц находок (без pl.lv): ровно как было, иначе у них перемешался бы мусор
   const cellOk = (i, j, z) => code(i, j, z) !== '.', pick = () => PIT0 + (Math.random() * (PIT1 - PIT0) | 0);
   const place = (type, z) => {
     let x, zz, ry;
@@ -715,6 +720,56 @@ function genTrash() {
   }
   for (let k = 0, z = 5 + (Math.random() * 9 | 0); k < 6 && !place('tire', z); k++, z++);        // огромная шина — одна на участок
   for (let k = 0, z = 9 + (Math.random() * 9 | 0); k < 6 && !place('skeleton', z); k++, z = Math.min(DIG - 1, z + 1));   // скелет — тоже один, поглубже
+}
+/* ---------- что закопано на участке (новые участки, pl.lv ≥ 1) ----------
+   роль предмета: earn — мусор на продажу, furn — мебель для дома, art — артефакт (квестовая находка), gear — снаряжение Кирью.
+   тип участка (pl.k) задаёт, какой роли сколько: на мусорном — в основном мусор, на мебельном — мебель, на артефактном — артефакты.
+   таблицы находок по версиям: участок помнит версию (pl.lv), с которой его создали, и всегда собирается по ней —
+   поэтому ДОБАВЛЯЯ ПРЕДМЕТ, НЕ ПРАВЬ СТАРУЮ ВЕРСИЮ: скопируй последнюю в новый номер, правь копию и подними LOOT_V (он в 00_start.js) */
+const ROLES = { earn: 'Заработок', furn: 'Мебель', art: 'Артефакт', gear: 'Снаряжение' };
+const PLOT_KINDS = {
+  t: { name: 'Мусорный', w: { earn: 90, furn: 7, art: 3 } },
+  f: { name: 'Мебельный', w: { earn: 30, furn: 60, art: 10 } },
+  a: { name: 'Артефактный', w: { earn: 35, furn: 15, art: 50 } },
+};
+const LOOTS = {
+  1: { // [тип, роль, вес внутри роли, с какого слоя]; одно на участок: [тип, с какого слоя, разброс слоёв]
+    items: [['coffee', 'earn', 26, 1], ['tin', 'earn', 20, 1], ['beer', 'earn', 12, 1], ['glass', 'earn', 10, 1], ['milk', 'earn', 10, 1], ['pipe', 'earn', 22, 1]],
+    once: [['tire', 5, 9], ['skeleton', 9, 9]],
+  },
+};
+/* где предмет лежит в земле: foot — сколько клеток занимает ([2,2] — квадрат, [2,1] — вдоль или поперёк), align — ровно по клетке */
+function placeBuried(type, z) {
+  const T = TYPES[type], [fw, fd] = T.foot || [1, 1], cellOk = (i, j) => code(i, j, z) !== '.', n = PIT1 - PIT0;
+  let x, zz, ry;
+  if (fw === 2 && fd === 2) { const a = PIT0 + (Math.random() * (n - 1) | 0), b = PIT0 + (Math.random() * (n - 1) | 0);
+    if (![[0, 0], [1, 0], [0, 1], [1, 1]].every(([p, q]) => cellOk(a + p, b + q))) return false; x = a + 1; zz = b + 1; ry = rnd(0, 6.28) }
+  else if (fw === 2) { const along = Math.random() < .5, a = PIT0 + (Math.random() * (n - 1) | 0), b = PIT0 + (Math.random() * n | 0), flip = Math.random() < .5 ? Math.PI : 0;
+    if (along) { if (!cellOk(a, b) || !cellOk(a + 1, b)) return false; x = a + 1; zz = b + .5; ry = flip }
+    else { if (!cellOk(b, a) || !cellOk(b, a + 1)) return false; x = b + .5; zz = a + 1; ry = Math.PI / 2 + flip } }
+  else { const [i, j] = ACT[Math.random() * ACT.length | 0]; if (!cellOk(i, j)) return false;
+    if (T.align) { x = i + .5; zz = j + .5; ry = (Math.random() * 4 | 0) * ZR + rnd(-.1, .1) } else { x = i + .5 + rnd(-.15, .15); zz = j + .5 + rnd(-.15, .15); ry = rnd(0, 6.28) } }
+  const t = makeTrash(type, x, -(z + 1) * BH + .01, zz, ry, z); t.g.visible = false;
+  const cells = new Set();
+  t.g.traverse(o => { if (!o.isMesh) return; const bb = new THREE.Box3().setFromObject(o, true);
+    for (let a = 0; a < ACT.length; a++) { const [i, j] = ACT[a]; if (bb.max.x > i + .03 && bb.min.x < i + .97 && bb.max.z > j + .03 && bb.min.z < j + .97) cells.add(a) } });
+  t.cells = [...cells]; return true;
+}
+function lootPick(L, kind, z) {                                // роль по типу участка, потом предмет по весу; роли без предметов (пока) — мусор
+  const W = (PLOT_KINDS[kind] || PLOT_KINDS.t).w, pool = role => L.items.filter(([, r, , z0]) => r === role && z >= z0);
+  let r = Math.random() * Object.values(W).reduce((a, b) => a + b, 0), role = 'earn';
+  for (const [k, w] of Object.entries(W)) { if ((r -= w) < 0) { role = k; break } }
+  let P = pool(role); if (!P.length) P = pool('earn'); if (!P.length) return null;
+  let q = Math.random() * P.reduce((a, e) => a + e[2], 0); for (const e of P) if ((q -= e[2]) < 0) return e[0];
+  return P[P.length - 1][0];
+}
+function genTrash() {
+  const pl = GAME.pl, L = LOOTS[pl.lv]; if (!L) return genTrashV0();
+  for (let z = 1; z < DIG; z++) for (let n = 0; n < 2; n++) {    // на слой — до двух предметов; шанс зависит от редкости участка
+    if (Math.random() >= RAR[pl.r].trash) continue;
+    const type = lootPick(L, pl.k, z); if (type) placeBuried(type, z);
+  }
+  for (const [type, z0, spread] of L.once) for (let k = 0, z = z0 + (Math.random() * spread | 0); k < 6 && !placeBuried(type, Math.min(DIG - 1, z)); k++, z++);
 }
 function setGrey(t, on) { if (!t.grey) t.grey = GREY.clone(); t.g.traverse(o => { if (o.isMesh) o.material = on ? t.grey : t.colors.get(o) }) }
 let LOADING = false;                                           // восстановление из сохранения — без «Найдено!» и счётчиков
@@ -972,6 +1027,11 @@ function breakTrash(t) {
     activate(h); const dir = q.vmult(new CANNON.Vec3(...push)), hv = TYPES[kind].heavy ? .5 : 1;
     h.body.velocity.set(dir.x * 1.1 * hv, 1.2 * hv + .2, dir.z * 1.1 * hv);
   }
+  if (T0.drops) {                                              // контейнер: внутри что-то было — вываливается из середины
+    const list = typeof T0.drops === 'function' ? T0.drops() : T0.drops;
+    list.forEach((kind, k) => { const a = k / list.length * 6.28 + Math.random(), h = makeTrash(kind, b.position.x + Math.cos(a) * .12, b.position.y + .15 + k * .08, b.position.z + Math.sin(a) * .12, rnd(0, 6.28), -1);
+      activate(h); h.body.velocity.set(Math.cos(a) * .9, 1.6, Math.sin(a) * .9); h.body.angularVelocity.set(rnd(-3, 3), rnd(-3, 3), rnd(-3, 3)) });
+  }
   const p = b.position; burst(p.x, p.y + .1, p.z, T0.chips || ['#8a4b2a', '#a35a2c', '#5f7f9e', '#c9d3dc'], 22, .8);
   haptic('heavy'); toast(T0.brokeMsg || 'Сломал: ' + T0.name.toLowerCase(), 2);
 }
@@ -1139,7 +1199,7 @@ world.addBody(chP);
 function digCell(a) {
   const [i, j] = ACT[a], z = d[a], b = blocks.get(i + ',' + j + ',' + z), k = b ? b.k : 'З';
   removeBlock(i, j, z); burst(i + .5, -z * BH, j + .5, CRUMB[k] || CRUMB[k[0]] || CRUMB['З'], 16);
-  d[a]++; ensureBodies(); settle(); updateTrash(); haptic('light'); CH.swing = .3;
+  d[a]++; LOG.dug = (LOG.dug || 0) + 1; ensureBodies(); settle(); updateTrash(); haptic('light'); CH.swing = .3;
   if (z >= 1) SMS.unlock('stranger');                         // начали второй слой — СМС с неизвестного номера
   if (!SHOP.revealed && ACT.some(([ci, cj], q) => cj === PIT0 && ci >= SHOP.i0 && ci < SHOP.i1 && d[q] > SHOP.z0)) revealShop();
 }
@@ -1158,7 +1218,7 @@ function act() {
   if (CH.held && CH.held.type === 'ladder') { const L = ladderAhead(); if (L) { placeLadder(L.s, L.k, L.z); return } if (tool === 'glove' && rackNear()) { useRack(); return } }
   if (CH.held && CH.held.type === 'tin') { const s = spotAhead(); if (s && s.state) { useSpot(s); return } }   // пустую банку — к разрыхлённым червям
   if (tool === 'glove') {                                      // перчатка: поднять предмет перед собой или поставить тот, что в руках
-    if (CH.held) { if (CH.held.type !== 'ladder' && nearTable(.6)) putOnTable(); else dropItem(); return }
+    if (CH.held) { if (CH.held.type !== 'ladder' && !CH.drag && nearTable(.6)) putOnTable(); else dropItem(); return }
     const t = nearItem(t => !TYPES[t.type].heavy) || nearItem(t => true), lt = !t && ladderInReach();
     if (t) grabItem(t); else if (rackNear()) useRack(); else if (lt) takeLadder(lt); else shakeTool('glove'); return }
   if (CH.held) { busy(); return }                              // руки заняты: ни копать, ни ломать
@@ -1186,6 +1246,7 @@ function nearItem(ok) {                                        // ближайш
 }
 /* перчатка: предмет поднимается к груди и едет вместе с персонажем; повторное действие ставит его перед собой */
 function grabItem(t) {
+  if (TYPES[t.type].drag) { startDrag(t); return }               // не поднять — тащит волоком
   const hv = TYPES[t.type].heavy; if (hv) { shakeTool('glove'); haptic('warn'); toast(hv === true ? 'Слишком тяжёлая — даже не сдвинуть' : hv); return }
   const b = t.body; t.held = true; CH.held = t; t.hinted = false; CH.grip = null; CH.up = 0; CH.upW = 0; CH.upAsk = 0;
   { const L = t.local, a = (L.max.z - L.min.z) > (L.max.x - L.min.x) * 1.15 ? ZR : 0, b = a ? 0 : ZR, f = r => holdFreeAt(t, CH.x, CH.y, CH.z, CH.yaw, r) || upFreeAt(t, CH.x, CH.y, CH.z, CH.yaw, r);
@@ -1253,6 +1314,7 @@ function carryMoveOk(t, x0, y0, z0, yaw0, x, y, z, yaw) {
   return !holdFreeAt(t, x0, y0, z0, yaw0) && !upFreeAt(t, x0, y0, z0, yaw0);
 }
 function carryPose(t, dt = 0) {
+  if (CH.drag) return dragPose(t, dt);
   const b = t.body, sell = !!PRICE[t.type], yaw = CH.yaw;
   let rot = t.carryRot || 0, P = null;
   { const p = holdAt(t, CH.x, CH.y, CH.z, yaw, rot); if (poseFree(t, p.x, p.y, p.z, p.yaw, sell)) P = p }   // как взял — так и несёт: сам по себе не перехватывает (скелет не встаёт «за голову»)
@@ -1311,11 +1373,49 @@ function basketTake(t) {                                       // корзина
   burst(BASKET.x, SHOP.floor + BASKET.h, BASKET.z, ['#f2c14e', '#fff6c8', '#d99a2b'], 14, .7); haptic('medium');
 }
 function dropItem(here) {
-  const t = CH.held; if (!t) return; const b = t.body;        // ставим там, где держали (место уже проверено: не в стене и не за краем)
+  const t = CH.held; if (!t) return; const b = t.body;
+  if (CH.drag) { CH.drag = false; b.type = CANNON.Body.DYNAMIC; b.collisionResponse = true; b.updateMassProperties(); b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0); b.wakeUp();
+    t.held = false; CH.held = null; CH.grip = null; haptic('light'); sepCheck(t); wakeNear(t); return }        // ставим там, где держали (место уже проверено: не в стене и не за краем)
   if (!here && CH.up > 0 && CH.dropP) { b.position.set(CH.dropP.x, CH.dropP.y, CH.dropP.z); CH.up = 0; CH.upW = 0 }   // над головой — сначала опускает перед собой (или к ногам, если впереди стенка)
   b.type = CANNON.Body.DYNAMIC; b.collisionResponse = true; b.updateMassProperties(); b.velocity.set(CH.face.x * .4, 0, CH.face.z * .4); b.angularVelocity.set(0, 0, 0); b.wakeUp();
   t.held = false; CH.held = null; haptic('light');
   t.ghost = charHits(t); sepCheck(t); wakeNear(t);
+}
+
+/* ---------- волок: то, что не поднять (шина, холодильник), Кирью тащит по земле ----------
+   вещь остаётся на полу, как лежала; Кирью стоит к ней лицом и тянет за собой (пятится или идёт боком), не разворачиваясь. Идёт медленно.
+   Тащить можно только по ровному: ступенька вверх или вниз, край ямы, стенка под вещью — дальше не пускает,
+   ни прыгнуть, ни залезть, ни на лестницу. Пол под ногами пропал — отпускает */
+const DRAG_SPEED = .35;
+function startDrag(t) {
+  const b = t.body, qy = new CANNON.Quaternion().setFromEuler(0, CH.yaw, 0), inv = qy.inverse();
+  const rel = inv.vmult(new CANNON.Vec3(b.position.x - CH.x, 0, b.position.z - CH.z));
+  t.dragRel = { x: rel.x, y: b.position.y - CH.y, z: rel.z, q: inv.mult(b.quaternion) };
+  t.held = true; CH.held = t; CH.drag = true; t.hinted = true; CH.grip = null; CH.up = 0; CH.upW = 0; CH.upAsk = 0;
+  b.type = CANNON.Body.KINEMATIC; b.collisionResponse = true; b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0); b.updateMassProperties();   // толкает мелочь на пути
+  CH.swing = 0; haptic('medium'); toast('Тащу волоком: ' + TYPES[t.type].name.toLowerCase(), 0);
+}
+function dragAt(t, x, y, z, yaw) {
+  const qy = new CANNON.Quaternion().setFromEuler(0, yaw, 0), R = t.dragRel, p = qy.vmult(new CANNON.Vec3(R.x, 0, R.z));
+  return { x: x + p.x, y: y + R.y, z: z + p.z, q: qy.mult(R.q) };
+}
+function dragFree(t, x, y, z, yaw) {                             // под всей вещью — тот же уровень пола, что под Кирью, и никаких стенок
+  const P = dragAt(t, x, y, z, yaw), L = t.local, m = .04;
+  for (const lx of [L.min.x + m, 0, L.max.x - m]) for (const lz of [L.min.z + m, 0, L.max.z - m]) {
+    const w = P.q.vmult(new CANNON.Vec3(lx, L.min.y, lz)), px = P.x + w.x, pz = P.z + w.z, h = groundAt(px, pz, y);
+    if (h === null || Math.abs(h - y) > .03 || kitHit(px, pz, y + .05)) return false;
+  }
+  return true;
+}
+function dragPose(t, dt) {
+  const b = t.body, P = dragAt(t, CH.x, CH.y, CH.z, CH.yaw), k = 1 / Math.max(dt, 1e-3);
+  b.velocity.set((P.x - b.position.x) * k, 0, (P.z - b.position.z) * k);   // скорость — чтобы мелочь на пути отталкивалась, а не протыкалась
+  b.position.set(P.x, P.y, P.z); b.quaternion.copy(P.q); b.angularVelocity.set(0, 0, 0);
+  // руки — за ближний край вещи, на высоте её верха (но не выше пояса и не у самой земли)
+  const c = Math.cos(CH.yaw), s = Math.sin(CH.yaw), n = itemPt(t), dx = n.x - CH.x, dz = n.z - CH.z, lx = dx * c - dz * s, lz = dx * s + dz * c;
+  let top = -Infinity; for (const sx of [t.local.min.x, t.local.max.x]) for (const sz of [t.local.min.z, t.local.max.z]) for (const sy of [t.local.min.y, t.local.max.y]) top = Math.max(top, P.q.vmult(new CANNON.Vec3(sx, sy, sz)).y);
+  const gy = Math.max(.35, Math.min(.85, P.y + top - CH.y)), gz = Math.max(.25, Math.min(.55, lz)), gx = Math.max(-.15, Math.min(.15, lx));
+  CH.grip = [[gx - .2, gy, gz], [gx + .2, gy, gz]];
 }
 /* ---------- дом на сваях над участком: постоянная часть мира, одинаковая для всех участков ----------
    схема из редактора: первый пролёт с правой стенки на площадку в дальнем углу, второй — вдоль задней правой стенки к дальнему углу,
@@ -1995,25 +2095,28 @@ function stepChar(dt) {
     } else { CH.x = A.x0 + (A.x1 - A.x0) * k; CH.z = A.z0 + (A.z1 - A.z0) * k; CH.y = A.y0 + (A.y1 - A.y0) * k * k + .16 * Math.sin(Math.PI * k) }
     if (k >= 1) { CH.y = A.y1; CH.state = 'walk'; CH.land = .14; haptic(A.kind === 'down' ? 'medium' : 'light') }
   } else if (CH.y > fl + .005 && !(CH.state !== 'fall' && CH.y - fl < STEP_UP)) {   // по лестнице вниз идём, а не падаем                               // под ногами выкопали блок — падаем
+    if (CH.drag) dropItem(true);                                // пол ушёл из-под ног — волок отпускает
     CH.state = 'fall'; CH.vy -= 22 * dt; CH.y = Math.max(fl, CH.y + CH.vy * dt);
     if (CH.y <= fl) { if (CH.vy < -4) haptic('medium'); CH.vy = 0; CH.land = .16; CH.state = 'walk' }
   } else {
     CH.y = fl; CH.vy = 0; if (CH.state === 'fall') CH.state = 'walk';
     if (m < .15) { if (CH.state !== 'walk') CH.state = 'walk'; CH.t = 0 }
     else {
-      CH.face.copy(dir);
-      const step = SPEED * m * dt * (CH.held ? (TYPES[CH.held.type].mass > 1 ? .65 : .85) : 1); let blocked = null, push = null;
+      if (!CH.drag) CH.face.copy(dir);                          // волок: стоит лицом к вещи и тянет её за собой, пятясь или боком
+      const step = SPEED * m * dt * (CH.drag ? DRAG_SPEED : CH.held ? (TYPES[CH.held.type].mass > 1 ? .65 : .85) : 1); let blocked = null, push = null;
       for (const ax of ['x', 'z']) {                           // по осям отдельно — вдоль стенки можно скользить
         const dv = dir[ax] * step; if (Math.abs(dv) < 1e-6) continue;
         const nx = ax === 'x' ? CH.x + dv : CH.x, nz = ax === 'z' ? CH.z + dv : CH.z, px = ax === 'x' ? nx + Math.sign(dv) * R : nx, pz = ax === 'z' ? nz + Math.sign(dv) * R : nz;
         const h = groundAt(px, pz, fl);
         if (h === null || kitHit(px, pz, fl)) { if (Math.abs(dir[ax]) > .55) push = new THREE.Vector3(ax === 'x' ? Math.sign(dv) : 0, 0, ax === 'z' ? Math.sign(dv) : 0); continue }   // край мира, высокая стенка, стеллаж, ящик
         if (Math.abs(h - fl) < STEP_UP) {
-          const HT = CH.held; if (holdBlocks(HT)) { if (!holdFreeAt(HT, nx, h, nz, CH.yaw)) CH.upAsk = .3;   // впереди вещь не пройдёт — поднять над головой
+          const HT = CH.held; if (CH.drag) { if (Math.abs(h - fl) > .03 || !dragFree(HT, nx, fl, nz, CH.yaw)) continue }   // волок — только по ровному
+          else if (holdBlocks(HT)) { if (!holdFreeAt(HT, nx, h, nz, CH.yaw)) CH.upAsk = .3;   // впереди вещь не пройдёт — поднять над головой
             if (!carryMoveOk(HT, CH.x, fl, CH.z, CH.yaw, nx, h, nz, CH.yaw)) continue }   // вещь в руках упёрлась — стоим
           CH.x = nx; CH.z = nz; CH.moving = true }
         else if (Math.abs(dir[ax]) > .55) blocked = { h, ad: new THREE.Vector3(ax === 'x' ? Math.sign(dv) : 0, 0, ax === 'z' ? Math.sign(dv) : 0) };
       }
+      if (CH.drag) { blocked = null; push = null }                // с волоком не прыгают, не залезают и не лезут на лестницу
       const pad = blocked ? blocked.ad : push, lc = pad && ladFrom(pad);                  // упёрлись в лестницу (снизу) или в край над ней (сверху) — лезем
       if (lc) { CH.lt = (CH.lt || 0) + dt; if (CH.lt > .2 && !CH.lmsg) { CH.lmsg = true; if (tryLadder(lc.s, lc.k, lc.from)) return } } else { CH.lt = 0; CH.lmsg = false }
       const kind = !lc && blocked && fl < .05 && blocked.h < .05 ? (blocked.h < fl ? 'edge' : blocked.h - fl < BH + .05 ? 'wall' : null) : null;   // прыгать и залезать — только в яме и на верх стенок
@@ -2036,7 +2139,8 @@ function drawChar(dt, now) {
   chG.position.set(CH.x, CH.state === 'ladder' ? CH.yd : CH.y, CH.z);
   let dy = Math.atan2(CH.face.x, CH.face.z) - CH.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); let st = dy * Math.min(1, dt * 10);
   const HT = CH.held;                                           // с вещью в руках не разворачивается сквозь стенку: поворачивает, насколько пускает
-  if (holdBlocks(HT) && CH.state === 'walk' && Math.abs(st) > 1e-4) { let ok = false;
+  if (HT && CH.drag && Math.abs(st) > 1e-4) { let ok = false; for (const f of [1, .5, .25]) if (dragFree(HT, CH.x, CH.y, CH.z, CH.yaw + st * f)) { st *= f; ok = true; break } if (!ok) st = 0 }
+  else if (holdBlocks(HT) && CH.state === 'walk' && Math.abs(st) > 1e-4) { let ok = false;
     if (!holdFreeAt(HT, CH.x, CH.y, CH.z, CH.yaw + st)) CH.upAsk = .3;
     for (const f of [1, .5, .25, .1]) if (carryMoveOk(HT, CH.x, CH.y, CH.z, CH.yaw, CH.x, CH.y, CH.z, CH.yaw + st * f)) { st *= f; ok = true; break }
     if (!ok) st = 0 }
@@ -3292,11 +3396,6 @@ function openShop() {
     const btn = document.createElement('button'); btn.className = 'buy'; const cc = document.createElement('i'); icon(COINI, COINP, cc); btn.append(cc, ' ' + w.price);
     btn.setAttribute('aria-label', 'Купить: ' + w.name + ' за ' + w.price); if (coins < w.price) btn.classList.add('poor');
     btn.addEventListener('click', () => buy(w, btn)); row.appendChild(btn); shoplist.appendChild(row) }
-  const sl = document.createElement('div'); sl.className = 'sells'; sl.innerHTML = '<h3>Скупаю</h3>';   // что торговец берёт в корзину и почём
-  for (const [type, p] of Object.entries(PRICE)) { const r = document.createElement('div'); r.className = 'sell';
-    const ic = document.createElement('i'); ic.className = 'sic'; wareIcon(type, ic); const nm = document.createElement('span'); nm.textContent = TYPES[type].name;
-    const pr = document.createElement('b'), cc = document.createElement('i'); icon(COINI, COINP, cc); pr.append(cc, String(p)); r.append(ic, nm, pr); sl.appendChild(r) }
-  shoplist.appendChild(sl);
   document.getElementById('shopsay').textContent = coins ? '«Мусор — в корзину, монеты — сюда. Что берёшь?»' : '«Пустые карманы? Неси мусор в корзину — заплачу.»';
   shopwrap.hidden = false; shopclose.focus(); haptic('light');
 }
@@ -3444,7 +3543,7 @@ if (GAME.w) buildWorms();
 if (!Q.s) setTimeout(qSend, 4500);                              // Кудзуя-сан пишет первым (или следующую просьбу после перезапуска)
 resize(); addEventListener('resize', resize); if (tg && tg.onEvent) tg.onEvent('viewportChanged', resize);
 window.__dbg = { THREE, scene, cam, shopG, SHOP, openShop, addCoins, revealShop, basketTake, nearShop, get coins() { return coins }, digCell, LG, computeLight, lightAt, updateLight, grabItem, dropItem, tap, sun, renderer, CH, act, joy, d, trash, blocks, world, settle, updateTrash, cur, removeBlock, activate, breakTrash, setTool, grabs, LADS, KIT, mountLadder, KIRYU, LC, LAD };
-requestAnimationFrame(frame);
+BOOT.step(65); requestAnimationFrame(frame);
 
 /* ---------- оплата звёздами Telegram — через наш сервер ----------
    сервер создаёт ссылку на оплату и сам записывает прошедшие платежи; магазин — в src/19_shop.js */
@@ -3462,8 +3561,9 @@ async function saveGame(force, items) {
   if (!GAME.ok) { if (!GSAVE.warned) { GSAVE.warned = true; toast('Сохранение не загрузилось — прогресс этой сессии не запишется') } return false }
   if (GSAVE.busy || GAME.moving && !items) return false;          // переезд: пишем только запись нового участка, остальное ждёт перезагрузки
   const recs = items || gameItems();
-  const head = { v: GAME_V, c: coins, p: GAME.p, pl: GAME.pl, d: GAME.moving ? ACT.map(() => 0) : d.slice(), u: GAME.u, st: GAME.st, w: SPOTS.map(s => s.state | 0), nx: GAME.nx, lad: GAME.moving ? [] : [...LADS.keys()], rk: GAME.moving ? null : KIT.rk, q: Q, tx: GAME.tx, lk: GAME.lk | 0, pk: GAME.pk | 0, bag: BAG.items.map(it => [it.t.type, it.c[0], it.c.length > 1 ? it.c[1] : -1]) };
-  const sig = JSON.stringify(head) + '|' + recs.map(r => r.split(',').slice(0, 4).map((v, i) => i ? Math.round(+v * 20) : v).join()).sort().join(';');
+  if (!GAME.moving) chSpot();
+  const head = { v: GAME_V, c: coins, p: GAME.p, pl: GAME.pl, d: GAME.moving ? ACT.map(() => 0) : d.slice(), u: GAME.u, st: GAME.st, w: SPOTS.map(s => s.state | 0), nx: GAME.nx, lad: GAME.moving ? [] : [...LADS.keys()], rk: GAME.moving ? null : KIT.rk, q: Q, tx: GAME.tx, lk: GAME.lk | 0, pk: GAME.pk | 0, bag: BAG.items.map(it => [it.t.type, it.c[0], it.c.length > 1 ? it.c[1] : -1]), ps: GAME.moving ? null : GAME.ps || null };
+  const sig = JSON.stringify({ ...head, ps: 0 }) + '|' + recs.map(r => r.split(',').slice(0, 4).map((v, i) => i ? Math.round(+v * 20) : v).join()).sort().join(';');
   if (!force && sig === GSAVE.sig) return true;
   const parts = []; let cur = '';
   for (const r of recs) { if (cur.length + r.length + 1 > 4000) { parts.push(cur); cur = '' } cur += (cur ? ';' : '') + r }
@@ -3475,12 +3575,28 @@ async function saveGame(force, items) {
   else if (performance.now() - (GSAVE.failT || -1e9) > 60e3) { GSAVE.failT = performance.now(); LOG.add('save_fail', `заголовок ${JSON.stringify(head).length} симв., кусков ${parts.length}`) }
   return ok;
 }
+/* место Кирью: запоминаем, только когда он стоит на твёрдом (не на лестнице, не в прыжке); само перемещение сохранение не запускает —
+   место пишется вместе с ближайшим сохранением и всегда, когда игру сворачивают */
+function chSpot() {
+  if (CH.state !== 'walk') return; const h = groundAt(CH.x, CH.z, CH.y);
+  if (h !== null && Math.abs(h - CH.y) < .05) GAME.ps = [r3(CH.x), r3(CH.y), r3(CH.z), Math.round(CH.yaw * 100) / 100];
+}
+{ // при загрузке ставим Кирью туда, где он был, если там по-прежнему можно стоять; иначе — центр участка
+  const ps = GAME.ps; let put = false;
+  if (Array.isArray(ps) && ps.length === 4 && !ps.some(v => typeof v !== 'number' || isNaN(v))) {
+    const [x, y, z, yw] = ps, h = groundAt(x, z, y + .1);
+    if (h !== null && Math.abs(h - y) < .3 && !kitHit(x, z, h + .5)) { CH.x = x; CH.z = z; CH.y = h; CH.yaw = yw; CH.face.set(Math.sin(yw), 0, Math.cos(yw)); put = true }
+  }
+  if (ps && !put) LOG.add('load', 'место Кирью недоступно — ставим в центр');
+}
 /* копия сохранения на сервере — не чаще раза в 2 минуты (и сразу, когда игру свернули) */
 function bakServer(head, recs, now) {
   if (!TG_ID || GAME.moving) return;
   if (!now && performance.now() - (GSAVE.bakT || -1e9) < 120e3) return; GSAVE.bakT = performance.now();
   srvPost('/api/backup', { game: { head: JSON.stringify(head), items: recs }, house: houseRecs().join(';') }).catch(() => { });
 }
+LOG.c0 = coins; LOG.z0 = cur();
+LOG.sum = () => { const m = performance.now() / 60000 | 0; return `с запуска ${m} мин · выкопано блоков ${LOG.dug | 0} · слой ${LOG.z0}→${cur()} · монет ${LOG.c0}→${coins}` + (GAME.ok ? '' : ' · прогресс не сохраняется') };
 setInterval(() => saveGame(false), 3000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { GSAVE.bakT = -1e9; saveGame(true) } });   // свернули — сохраняем и копию на сервер
 if (GAME.ok && GAME.fresh) saveGame(true);
@@ -3521,7 +3637,6 @@ const PLOT_ODDS = [['g', 70], ['b', 25], ['p', 5]], GUAR = 10, SPIN_STARS = 20, 
 .rl.arrest .rl-strip{filter:grayscale(.85) brightness(.55)}
 .rl-go.tax{background:#d8262c;color:#fff}
 .rl-luck{color:#7fe07a;font-weight:700}
-.mv-veil{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:#0b0f16;color:#e9f0ee;font:700 16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 `; document.head.appendChild(st) }
 
 /* значок участка: срез земли — трава, слои по редкости, рамка цветом редкости */
@@ -3585,7 +3700,7 @@ function plotIcon(r) {
   async function spin() {
     if (spinning || GAME.nx || taxDue()) return; spinning = true; renderButton();
     const r = roll(await takeLuck()); GAME.p = r === 'p' ? 0 : GAME.p + 1;   // удачу списывает сервер; каждая крутка — одна удача
-    GAME.nx = { r, s: newSeed(), n: GAME.pl.n + 1 }; saveGame(true);          // результат записан до анимации
+    GAME.nx = { r, s: newSeed(), n: GAME.pl.n + 1, lv: LOOT_V, k: 't' }; saveGame(true);          // результат записан до анимации
     const AT = 42, TOTAL = 48, jit = (Math.random() - .5) * CW * .7; fillStrip(r, AT, TOTAL);
     const x1 = offsetFor(AT, jit), T = 5200, t0 = performance.now(); let lastK = -1; res.textContent = '';
     strip.style.transform = 'translateX(0px)';
@@ -3604,9 +3719,10 @@ function plotIcon(r) {
   }
   async function move() {
     if (!GAME.nx) return; go.disabled = true;
-    const veil = h('div', 'mv-veil', 'Переезжаем на новый участок…'); document.body.append(veil);
-    GAME.pl = GAME.nx; GAME.nx = null; GAME.moving = true; GAME.u = []; GAME.st = { f: 0, e: 0 }; SPOTS.forEach(s => s.state = 0);
+    BOOT.show('Переезжаем на новый участок…');
+    GAME.pl = GAME.nx; GAME.nx = null; GAME.moving = true; GAME.ps = null; GAME.u = []; GAME.st = { f: 0, e: 0 }; SPOTS.forEach(s => s.state = 0);
     await saveGame(true, []);                                     // вещи, брошенные на старом участке, остаются там; дом переезжает с Кирью
+    BOOT.step(60); try { sessionStorage.setItem('tl_moving', '1') } catch (_) { }
     LOG.add('move', `на участок №${GAME.pl.n} (${RAR[GAME.pl.r].name})`); await LOG.flush(); lsSet('tl_alive', ''); try { localStorage.removeItem('tl_alive') } catch (_) { }
     location.reload();
   }
@@ -3631,6 +3747,28 @@ Object.assign(window.__dbg, { GAME, saveGame, digAll: () => { for (let k = 0; k 
 // для автопроверок (tests/): создать вещь, мешок, телефон, проверки переноски — игре это ничем не мешает
 Object.assign(window.__dbg, { makeTrash, TYPES, CATS, PRICE, BAG, BC, bagOpen, bagClose, floorY, ACT, holdFreeAt, upFreeAt, trashOverlap, openPhone, closePhone, PH, SMS });
 Object.defineProperty(window.__dbg, 'VCAM', { get: () => VCAM });   // живая ссылка: Object.assign скопировал бы только текущее значение
+
+/* ---------- заставка: убираем, когда мир собран — дом загружен, вещи перестали падать и катиться ----------
+   не раньше BOOT_MIN (чтобы не мелькала) и не позже BOOT_MAX (что-то вечно качается — всё равно пускаем) */
+const BOOT_MIN = 3000, BOOT_MIN_MOVE = 1500, BOOT_MAX = 12000;
+Object.assign(BOOT, {
+  t0: performance.now(),
+  show(text) { const el = this.el; if (!el) return; document.getElementById('boott').textContent = text; this.bar.style.transition = 'none'; this.bar.style.width = '3%';
+    el.hidden = false; void el.offsetWidth; this.bar.style.transition = ''; el.classList.remove('out'); this.step(25) },
+  done() { if (!this.el || this.el.classList.contains('out')) return; this.step(100); this.left = performance.now();
+    setTimeout(() => { this.el.classList.add('out'); setTimeout(() => { if (this.el.classList.contains('out')) this.el.hidden = true }, 500) }, 250) },
+});
+if (BOOT.el) {
+  const move = !!BOOT.el.dataset.move, t0 = performance.now();
+  const tick = () => {
+    const t = performance.now(), live = trash.filter(x => x.active && x.body && !x.held), calm = live.filter(x => x.body.sleepState === CANNON.Body.SLEEPING || x.body.velocity.lengthSquared() < .004);
+    const house = SAVE.loaded || t - t0 > 6000, frac = live.length ? calm.length / live.length : 1;
+    BOOT.step(65 + 30 * Math.min(frac, (t - t0) / (move ? BOOT_MIN_MOVE : BOOT_MIN)) * (house ? 1 : .6));
+    if (t > BOOT_MAX || (t > (move ? BOOT_MIN_MOVE : BOOT_MIN) && house && frac > .97)) { BOOT.done(); LOG.add('boot', `заставка ${(t / 1000).toFixed(1)} с` + (t > BOOT_MAX ? ' (не дождались, пока всё уляжется)' : '')); return }
+    setTimeout(tick, 150);
+  };
+  tick();
+}
 
 /* ---------- магазин за звёзды Telegram: налог на землю, удача на крутки, кирка 2×2 ----------
    налог на землю: раз в 30 дней от первого запуска у каждого игрока (GAME.tx.until — до какого момента оплачено).
