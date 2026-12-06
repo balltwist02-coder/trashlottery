@@ -37,7 +37,7 @@ async function openGame(browser, opt = {}) {
   }, !!opt.cloud);
   p.on('pageerror', e => errors.push('JS: ' + e.message));
   p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|vibrate/.test(m.text())) errors.push('console: ' + m.text()); if (m.type() === 'warning' && /без категории/.test(m.text())) errors.push(m.text()) });
-  await p.route('**/*', r => {
+  await ctx.route('**/*', r => {
     const u = r.request().url();
     if (u.includes('three.module.js')) return r.fulfill({ path: path.join(CACHE, 'three/build/three.module.js'), contentType: 'text/javascript' });
     if (u.includes('cannon-es.js')) return r.fulfill({ path: path.join(CACHE, 'cannon-es/dist/cannon-es.js'), contentType: 'text/javascript' });
@@ -304,6 +304,34 @@ const SCEN = {
     // холодильник не поднять — только волоком
     const fr = await p.evaluate(() => { const D = window.__dbg, t = D.trash.find(t => t.type === 'fridge' && t.active); D.setTool('glove'); D.grabItem(t); const r = !!D.CH.drag; D.act(); return r });
     ok(fr, 'холодильник хватают волоком');
+  },
+  async ctor({ p, ctx }, ok) {
+    // конструктор: собираем участок (6 слоёв, вещи, черви), жмём «Играть» — игра открывает именно его и ничего не сохраняет
+    const c = await ctx.newPage(); await c.goto('http://game/constructor.html'); await c.waitForFunction(() => window.CTOR && document.querySelectorAll('#pal button').length > 5, null, { timeout: 15000 });
+    await c.evaluate(() => { const C = window.CTOR, L = [];
+      for (let z = 0; z < 6; z++) L.push(Array.from({ length: 5 }, () => Array(5).fill(z === 0 ? 'Т' : 'Б')));
+      L[2][2][2] = '.';                                           // пещерка в клетке i=3, j=3 на 3-м слое
+      C.P = { v: 1, name: 'Проба', layers: L, items: [], worms: [] };
+      C.setMode('items'); C.cur = 1; C.item = 'gold'; C.tapCell(2, 2); C.item = 'fridge'; C.rot = 1; C.tapCell(4, 2); C.item = 'chairFrame'; C.cur = 3; C.tapCell(3, 3);
+      C.setMode('worms'); C.cur = 1; C.tapCell(1, 3); C.tapCell(4, 1); C.tapCell(1, 1);   // угол — не ставится
+      C.setMode('blocks'); C.brush = 'К'; C.cur = 4; C.tapCell(5, 5) });
+    const P = await c.evaluate(() => window.CTOR.P);
+    ok(P.items.length === 3 && P.worms.length === 2, 'в конструкторе поставились 3 вещи и 2 гнезда червей (угол стенки — нельзя)', JSON.stringify({ items: P.items, worms: P.worms }));
+    await c.screenshot({ path: path.join(OUT, 'constructor.png'), fullPage: true });
+    await c.evaluate(() => localStorage.setItem('tl_test_plot', JSON.stringify(window.CTOR.P)));
+    await c.goto('http://game/' + 'index.html?test'); await c.waitForFunction(() => window.__dbg && window.__dbg.makeTrash, null, { timeout: 30000 });
+    await c.waitForFunction(() => document.getElementById('boot').hidden, null, { timeout: 20000 });
+    const g = await c.evaluate(() => { const D = window.__dbg; return { test: !!D.GAME.test, dig: D.trash.filter(t => t.layer >= 0).length, types: D.trash.filter(t => t.layer > 0).map(t => t.type + '@' + t.layer).sort().join(),
+      c1: D.code(3, 3, 2), c2: D.code(5, 5, 4), c3: D.code(2, 2, 1), spots: D.SPOTS.map(s => [s.i, s.j, s.z].join()).join(' '), depth: D.ACT.length && D.cur() } });
+    ok(g.test && g.c1 === '.' && g.c2 === 'К' && g.c3 === 'Б', 'игра открыла участок из конструктора: блоки на своих местах', JSON.stringify(g));
+    ok(g.types === 'chairFrame@3,fridge@1,gold@1', 'закопаны ровно те вещи и на тех слоях', g.types);
+    ok(g.spots === '1,3,1 4,1,1', 'черви — там, где поставили', g.spots);
+    await c.evaluate(() => { window.__dbg.digAll() }); await c.waitForTimeout(1500);
+    const found = await c.evaluate(() => window.__dbg.trash.filter(t => t.active && ['gold', 'fridge', 'chairFrame'].includes(t.type)).length);
+    ok(found === 3, 'раскопал — все три вещи нашлись', String(found));
+    await c.screenshot({ path: path.join(OUT, 'constructor_play.png') });
+    ok(await c.evaluate(() => window.__dbg.saveGame(true)) === false, 'проба участка ничего не записывает в настоящее сохранение');
+    await c.close();
   },
   async phone({ p }, ok) {
     await p.evaluate(() => window.__dbg.openPhone()); const on = await until(p, () => window.__dbg.PH.on && window.__dbg.PH.k > .9, 6000);

@@ -4,7 +4,7 @@ const d = GAME.d && GAME.d.length === ACT.length ? GAME.d.map(v => Math.max(0, M
 // яму 4×4 собираем из него зеркально, ближняя к яме декоративная стенка берёт кольцо плана, дальняя — просто земля
 const MIR = [1, 2, 2, 1];
 const pm = v => v >= PIT0 ? MIR[v - PIT0] : 0;
-const code = (i, j, z) => z >= DIG ? 'К' : inShop(i, j, z) ? '.' : (i === 0 || j === 0) ? '*' : PLOT[z][pm(j)][pm(i)];
+const code = (i, j, z) => z >= DIG ? 'К' : inShop(i, j, z) ? '.' : (i === 0 || j === 0) ? '*' : CUSTOM ? (PLOT[z][j - 1] || [])[i - 1] || 'З' : PLOT[z][pm(j)][pm(i)];
 function settle() { for (let a = 0; a < ACT.length; a++) while (d[a] < DIG && code(ACT[a][0], ACT[a][1], d[a]) === '.') d[a]++ }
 settle();
 const cur = () => Math.min(...d);

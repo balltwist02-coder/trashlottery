@@ -21,7 +21,8 @@ function faceFrame(i, j, z, f) {                                // грань +x
 }
 const onFace = (F, a, b, t) => F.c.clone().addScaledVector(F.u, a).addScaledVector(F.v, b).addScaledVector(F.n, t);
 // гнёзда червей — на ближних к яме гранях декоративных стенок, каждые 2 слоя, по очереди слева и справа
-const SPOTS = [['L', 3, 1], ['R', 4, 2], ['L', 2, 4], ['R', 3, 6], ['L', 4, 8], ['R', 5, 10], ['L', 3, 12], ['R', 2, 14], ['L', 5, 16], ['R', 4, 18]]
+const SPOTS = (CUSTOM ? (CUSTOM.worms || []).filter(([i, j, z]) => (i === 1) !== (j === 1) && z < DIG).map(([i, j, z]) => i === 1 ? ['L', j, z] : ['R', i, z])   // в конструкторе — где поставили
+  : [['L', 3, 1], ['R', 4, 2], ['L', 2, 4], ['R', 3, 6], ['L', 4, 8], ['R', 5, 10], ['L', 3, 12], ['R', 2, 14], ['L', 5, 16], ['R', 4, 18]])
   .map(([s, k, z]) => { const i = s === 'L' ? 1 : k, j = s === 'L' ? k : 1; return { i, j, z, F: faceFrame(i, j, z, s === 'L' ? 0 : 4), state: 0, v0: 0, vn: 0, br: -1 } });
 if (GAME.w) SPOTS.forEach((s, k) => s.state = GAME.w[k] | 0);   // черви из сохранения
 const DECO = { items: [], byKey: new Map(), moss: null, lich: null, mossBase: null };

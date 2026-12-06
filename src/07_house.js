@@ -195,6 +195,7 @@ function placeHouse(strs) {
 }
 const stGetTry = (keys, cb, k = 0) => stGet(keys, v => v || k >= 2 ? cb(v) : setTimeout(() => stGetTry(keys, cb, k + 1), 800));
 function loadHouse() {
+  if (GAME.test) return;                                       // проба участка: дом пустой и не сохраняется
   if (GAME.houseBak != null) { placeHouse([GAME.houseBak]); saveHouse(true); return }
   stGetTry(['house'], v => {
     if (!v) { LOG.add('load', 'дом: хранилище не ответило — дом не сохраняется до перезапуска'); return }

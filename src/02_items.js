@@ -345,11 +345,22 @@ function placeBuried(type, z) {
     else { if (!cellOk(b, a) || !cellOk(b, a + 1)) return false; x = b + .5; zz = a + 1; ry = Math.PI / 2 + flip } }
   else { const [i, j] = ACT[Math.random() * ACT.length | 0]; if (!cellOk(i, j)) return false;
     if (T.align) { x = i + .5; zz = j + .5; ry = (Math.random() * 4 | 0) * ZR + rnd(-.1, .1) } else { x = i + .5 + rnd(-.15, .15); zz = j + .5 + rnd(-.15, .15); ry = rnd(0, 6.28) } }
+  return buryAt(type, x, zz, ry, z);
+}
+function buryAt(type, x, zz, ry, z) {                          // закопать вещь: невидима, пока не раскопают все клетки ямы, которые она задевает
   const t = makeTrash(type, x, -(z + 1) * BH + .01, zz, ry, z); t.g.visible = false;
   const cells = new Set();
   t.g.traverse(o => { if (!o.isMesh) return; const bb = new THREE.Box3().setFromObject(o, true);
     for (let a = 0; a < ACT.length; a++) { const [i, j] = ACT[a]; if (bb.max.x > i + .03 && bb.min.x < i + .97 && bb.max.z > j + .03 && bb.min.z < j + .97) cells.add(a) } });
   t.cells = [...cells]; return true;
+}
+/* вещи участка из конструктора: [тип, клетка i, клетка j, слой, поворот 0/1]. Длинная вещь лежит от клетки вправо (поворот 0) или вниз (1), квадрат 2×2 — от клетки вправо-вниз */
+function buryCustom(list) {
+  for (const [type, i, j, z, rot] of list || []) { const T = TYPES[type]; if (!T || z >= DIG) continue;
+    const [fw, fd] = T.foot || [1, 1];
+    if (fw === 2 && fd === 2) buryAt(type, i + 1, j + 1, rot ? ZR : 0, z);
+    else if (fw === 2) buryAt(type, rot ? i + .5 : i + 1, rot ? j + 1 : j + .5, rot ? ZR : 0, z);
+    else buryAt(type, i + .5, j + .5, rot ? ZR : 0, z) }
 }
 function lootPick(L, kind, z) {                                // роль по типу участка, потом предмет по весу; роли без предметов (пока) — мусор
   const W = (PLOT_KINDS[kind] || PLOT_KINDS.t).w, pool = role => L.items.filter(([, r, , z0]) => r === role && z >= z0);
@@ -360,6 +371,7 @@ function lootPick(L, kind, z) {                                // роль по 
   return P[P.length - 1][0];
 }
 function genTrash() {
+  if (CUSTOM) return buryCustom(CUSTOM.items);
   const pl = GAME.pl, L = LOOTS[pl.lv]; if (!L) return genTrashV0();
   for (let z = 1; z < DIG; z++) for (let n = 0; n < 2; n++) {    // на слой — до двух предметов; шанс зависит от редкости участка
     if (Math.random() >= RAR[pl.r].trash) continue;

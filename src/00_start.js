@@ -120,9 +120,15 @@ function genPlot(r, seed) {
   for (let z = 0; z < 10; z++) out.push([0, 1, 2].map(() => ['К', 'К', 'К']));
   return out;
 }
-const GAME = await loadGame(); BOOT.step(40);
+/* проба участка из конструктора (constructor.html → «Играть»): 3d.html?test берёт участок из памяти браузера;
+   игра идёт как обычно, но ничего не сохраняет и не трогает настоящий прогресс */
+const TEST = (() => { if (!new URLSearchParams(location.search).has('test')) return null;
+  try { const c = JSON.parse(lsGet('tl_test_plot') || 'null'); return c && Array.isArray(c.layers) && c.layers.length ? c : null } catch (_) { return null } })();
+const GAME = TEST ? { v: GAME_V, c: 0, p: 0, pl: { r: 'g', s: 1, n: 0, k: 't', custom: 1 }, d: null, u: [], st: { f: 0, e: 0 }, w: null, nx: null, items: [], fresh: false, ok: false, test: true }
+  : await loadGame(); BOOT.step(40);
 if (!GAME.tx || !(GAME.tx.until > 0)) { const now = Date.now(); GAME.tx = { t0: now, until: now + 30 * 864e5, L: [] } }   // налог на землю: срок — через месяц от первого запуска (магазин — src/19_shop.js)
-const PLOT = GAME.pl.h ? window.PLOT3D : genPlot(GAME.pl.r, GAME.pl.s), TEX = window.TEX3D;
+const CUSTOM = TEST;                                           // участок, собранный руками: слои 5×5 (стенки и яма), вещи и черви — как задумано
+const PLOT = CUSTOM ? CUSTOM.layers.concat(Array.from({ length: 10 }, () => null)) : GAME.pl.h ? window.PLOT3D : genPlot(GAME.pl.r, GAME.pl.s), TEX = window.TEX3D;
 const N = 6, DIG = PLOT.length - 10, BOT = DIG + 10;   // ниже дна ямы — ещё 10 слоёв цельного камня, чтобы мир не обрывался            // сетка 6×6: две декоративные стенки сзади и сбоку, яма — передние 4×4; нижние 10 слоёв срезаны
 const PIT0 = 2, PIT1 = 6, PC = (PIT0 + PIT1) / 2; // яма занимает x,z от 2 до 6
 const ACT = []; for (let j = PIT0; j < PIT1; j++) for (let i = PIT0; i < PIT1; i++) ACT.push([i, j]);

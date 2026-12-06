@@ -8,7 +8,7 @@ function gameItems() {
     .concat(CH.state === 'ladder' && (CH.lad.carry || CH.lad.ph === 'sling' || (CH.lad.ph === 'place' && !LADS.has(ladKey(CH.lad.C.s, CH.lad.C.k, CH.lad.ext.z)))) ? ['ladder,' + r3(CH.x) + ',' + r3(Math.max(.3, CH.y + .5)) + ',' + r3(CH.z) + ',0,0,0,1'] : []);   // лестница на боку
 }
 async function saveGame(force, items) {
-  if (!GAME.ok) { if (!GSAVE.warned) { GSAVE.warned = true; toast('Сохранение не загрузилось — прогресс этой сессии не запишется') } return false }
+  if (!GAME.ok) { if (!GSAVE.warned) { GSAVE.warned = true; if (!GAME.test) toast('Сохранение не загрузилось — прогресс этой сессии не запишется') } return false }
   if (GSAVE.busy || GAME.moving && !items) return false;          // переезд: пишем только запись нового участка, остальное ждёт перезагрузки
   const recs = items || gameItems();
   if (!GAME.moving) chSpot();
@@ -203,7 +203,7 @@ function plotIcon(r) {
 }
 Object.assign(window.__dbg, { GAME, saveGame, digAll: () => { for (let k = 0; k < 600 && cur() < DIG; k++) digCell(d.indexOf(cur())) } });
 // для автопроверок (tests/): создать вещь, мешок, телефон, проверки переноски — игре это ничем не мешает
-Object.assign(window.__dbg, { LOOT_V, LOOTS, lootPick, removeTrash, makeTrash, TYPES, CATS, PRICE, BAG, BC, bagOpen, bagClose, floorY, ACT, holdFreeAt, upFreeAt, trashOverlap, openPhone, closePhone, PH, SMS });
+Object.assign(window.__dbg, { CUSTOM, SPOTS, code, LOOT_V, LOOTS, lootPick, removeTrash, makeTrash, TYPES, CATS, PRICE, BAG, BC, bagOpen, bagClose, floorY, ACT, holdFreeAt, upFreeAt, trashOverlap, openPhone, closePhone, PH, SMS });
 Object.defineProperty(window.__dbg, 'VCAM', { get: () => VCAM });   // живая ссылка: Object.assign скопировал бы только текущее значение
 
 /* ---------- заставка: убираем, когда мир собран — дом загружен, вещи перестали падать и катиться ----------
@@ -222,7 +222,7 @@ if (BOOT.el) {
     const t = performance.now(), live = trash.filter(x => x.active && x.body && !x.held), calm = live.filter(x => x.body.sleepState === CANNON.Body.SLEEPING || x.body.velocity.lengthSquared() < .004);
     const house = SAVE.loaded || t - t0 > 6000, frac = live.length ? calm.length / live.length : 1;
     BOOT.step(65 + 30 * Math.min(frac, (t - t0) / (move ? BOOT_MIN_MOVE : BOOT_MIN)) * (house ? 1 : .6));
-    if (t > BOOT_MAX || (t > (move ? BOOT_MIN_MOVE : BOOT_MIN) && house && frac > .97)) { BOOT.done(); LOG.add('boot', `заставка ${(t / 1000).toFixed(1)} с` + (t > BOOT_MAX ? ' (не дождались, пока всё уляжется)' : '')); return }
+    if (t > BOOT_MAX || (t > (move ? BOOT_MIN_MOVE : BOOT_MIN) && house && frac > .97)) { BOOT.done(); if (GAME.test) setTimeout(() => toast(`Проба участка${CUSTOM.name ? ' «' + CUSTOM.name + '»' : ''} — ничего не сохраняется`, 3), 600); LOG.add('boot', `заставка ${(t / 1000).toFixed(1)} с` + (t > BOOT_MAX ? ' (не дождались, пока всё уляжется)' : '')); return }
     setTimeout(tick, 150);
   };
   tick();

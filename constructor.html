@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Конструктор участка</title>
+<style>
+/* Конструктор участка: слева — участок в изометрии (слои выше текущего скрыты, как при раскопках), справа — инструменты.
+   Участок: яма 4×4 и стенки за ней (буквой Г), любые слои в глубину; блоки, закопанные вещи и черви на стенках.
+   «Играть» — открывает игру с этим участком (ничего не сохраняет в настоящий прогресс) */
+:root{--bg:#14202c;--panel:#1b2a3a;--panel2:#22344a;--line:#2f4a66;--fg:#e9f0ee;--muted:#8fa3ad;--accent:#f2c14e;--danger:#e07a5f;--ok:#8bd16b;--mono:ui-monospace,Menlo,Consolas,monospace;color-scheme:dark}
+[hidden]{display:none!important}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1120px;margin:0 auto;padding:14px max(14px,env(safe-area-inset-right,0px)) 28px max(14px,env(safe-area-inset-left,0px));display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:14px}
+@media (max-width:860px){.wrap{grid-template-columns:minmax(0,1fr)}}
+h1{grid-column:1/-1;margin:0;font-size:18px;font-weight:650}
+h1 small{color:var(--muted);font-weight:400;font-size:13px;margin-left:8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}
+.side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.lbl{margin:0 0 8px;color:var(--muted);font-size:12px;letter-spacing:.05em;text-transform:uppercase}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+button{font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 10px;cursor:pointer}
+button:hover{border-color:#4a6d92}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.primary{background:var(--accent);color:#1a140c;border-color:var(--accent);font-weight:700}
+button.play{background:var(--ok);color:#10200a;border-color:var(--ok);font-weight:800}
+button.danger{color:var(--danger)}
+button.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:#2a3a50}
+input[type=text],textarea{width:100%;font:inherit;color:var(--fg);background:#0f1924;border:1px solid var(--line);border-radius:7px;padding:7px 9px}
+textarea{font:12px/1.35 var(--mono);height:140px;resize:vertical}
+.stage{display:flex;flex-direction:column;gap:8px;align-self:start;position:sticky;top:10px}
+@media (max-width:860px){.stage{position:static}}
+.view{background:#0b1219;border-radius:8px;overflow:auto;max-height:78vh;display:flex;justify-content:center}
+#iso{image-rendering:pixelated;display:block}
+.note{margin:0;color:var(--muted);font-size:12.5px}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.pal{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px}
+.pal button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:5px 3px;font-size:11px;line-height:1.15;text-align:center}
+.pal canvas{width:32px;height:32px;image-rendering:pixelated}
+.items{display:grid;grid-template-columns:1fr 1fr;gap:5px;max-height:260px;overflow:auto}
+.items button{text-align:left;font-size:12.5px;padding:5px 8px;display:flex;justify-content:space-between;gap:6px}
+.items button i{font-style:normal;color:var(--muted);font-size:11px;white-space:nowrap}
+.grid{display:grid;grid-template-columns:repeat(5,1fr);gap:3px;max-width:330px;margin:0 auto;aspect-ratio:1}
+.cell{position:relative;border-radius:4px;border:1px solid #0006;background:#0b1219 center/cover no-repeat;image-rendering:pixelated;padding:0;min-width:0}
+.cell.wall::after{content:'';position:absolute;inset:0;border-radius:3px;box-shadow:inset 0 0 0 2px #0009;background:repeating-linear-gradient(135deg,#0000 0 6px,#0003 6px 9px)}
+.cell.shop{background:#3a2a18 !important;cursor:not-allowed}
+.cell.shop::before{content:'лавка';position:absolute;inset:0;display:grid;place-items:center;font-size:10px;color:#d9b98a}
+.cell b{position:absolute;left:2px;top:2px;z-index:1;font:700 10px/1 var(--mono);background:#000b;color:#ffe08a;border-radius:3px;padding:2px 3px;max-width:calc(100% - 4px);overflow:hidden;white-space:nowrap}
+.cell .wm{position:absolute;right:3px;bottom:3px;z-index:1;width:11px;height:11px;border-radius:50%;background:#6fbf4a;box-shadow:0 0 0 2px #000a}
+.cell.empty{background-image:none !important;background:#05080c}
+.gridcap{display:flex;justify-content:space-between;color:var(--muted);font-size:11.5px;margin-top:6px}
+.layers{display:flex;flex-direction:column;gap:3px;max-height:220px;overflow:auto}
+.layers button{display:flex;align-items:center;gap:8px;padding:3px 8px;font-size:12px;text-align:left}
+.layers canvas{width:40px;height:40px;image-rendering:pixelated;border-radius:3px;flex:none}
+.lib{display:flex;flex-direction:column;gap:5px}
+.lib .it{display:flex;gap:6px;align-items:center}
+.lib .it span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.status{min-height:18px;font-size:12.5px;color:var(--muted)}
+.status.ok{color:var(--ok)}.status.err{color:var(--danger)}
+.hint{font-size:12px;color:var(--muted);margin-top:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Конструктор участка <small>яма 4×4, стенки за ней, любые слои в глубину · блоки, вещи, черви</small></h1>
+
+  <section class="card stage">
+    <div class="row" style="justify-content:space-between">
+      <div class="row">
+        <button id="up" aria-label="Слой выше">▲</button>
+        <strong id="layerLbl">слой 1 / 1</strong>
+        <button id="down" aria-label="Слой ниже">▼</button>
+      </div>
+      <label class="row" style="gap:5px"><input type="checkbox" id="showAll"> показать целиком</label>
+    </div>
+    <div class="view"><canvas id="iso" aria-label="Участок в изометрии"></canvas></div>
+    <p class="note">Слои выше текущего скрыты — видно то, до чего докопается Кирью. Жёлтые метки — закопанные вещи, зелёные точки — черви на стенке.</p>
+  </section>
+
+  <aside class="side">
+    <section class="card">
+      <p class="lbl">Участок</p>
+      <input type="text" id="name" placeholder="Название, например «Где спрятаны Розовые»">
+      <div class="row" style="margin-top:8px">
+        <button class="play" id="play">▶ Играть</button>
+        <button class="primary" id="save">Сохранить</button>
+        <button id="new">Новый</button>
+      </div>
+      <div class="status" id="status"></div>
+    </section>
+
+    <section class="card">
+      <div class="tabs" role="tablist">
+        <button id="tBlocks" class="on">Блоки</button><button id="tItems">Вещи</button><button id="tWorms">Черви</button><button id="tErase">Стереть</button>
+      </div>
+      <div id="pBlocks" style="margin-top:10px"><div class="pal" id="pal"></div></div>
+      <div id="pItems" style="margin-top:10px" hidden>
+        <div class="row" style="margin-bottom:8px"><button id="rot">Повернуть: вдоль ↘</button><span class="note" id="itemSel"></span></div>
+        <div class="items" id="items"></div>
+        <p class="hint">Вещь закапывается в блок текущего слоя. Длинная (2 клетки) ляжет от клетки по направлению поворота, большая (2×2) — от клетки вправо-вниз. Вещи — только в яме.</p>
+      </div>
+      <div id="pWorms" style="margin-top:10px" hidden><p class="note">Нажми на клетку стенки (полосатые, сверху и слева) — там на этом слое появятся черви в мху. Ещё раз — уберёт. Угловая клетка не подходит.</p></div>
+      <div id="pErase" style="margin-top:10px" hidden><p class="note">Нажми на клетку — уберёт вещь и червей с неё на этом слое. Блок сотрёт кнопка «Пусто» в блоках.</p></div>
+    </section>
+
+    <section class="card">
+      <p class="lbl">Текущий слой сверху</p>
+      <div class="grid" id="grid"></div>
+      <div class="gridcap"><span>↖ стенки сзади</span><span>к игроку ↘</span></div>
+      <div class="row" style="margin-top:8px;justify-content:center"><button id="fill">Залить яму блоком</button><button id="fillWall">Залить стенки</button></div>
+    </section>
+
+    <section class="card">
+      <p class="lbl">Слои</p>
+      <div class="layers" id="layers"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="addAbove">+ выше</button><button id="addBelow">+ ниже</button><button id="dup">Копия ниже</button><button class="danger" id="rmLayer">Удалить слой</button>
+      </div>
+      <p class="hint">Ниже последнего слоя игра сама добавит 10 слоёв камня. Слои 4–5 на правой стенке — ниша лавки торговца.</p>
+    </section>
+
+    <section class="card">
+      <p class="lbl">Сохранённые участки</p>
+      <div class="lib" id="lib"></div>
+    </section>
+
+    <section class="card">
+      <details>
+        <summary>Текстом или файлом: отправить, вставить</summary>
+        <textarea id="txt" spellcheck="false"></textarea>
+        <div class="row" style="margin-top:6px"><button id="copy">Скопировать</button><button id="dl">Скачать файл</button><button id="load">Загрузить из текста</button><label class="row" style="gap:4px"><button id="upBtn" type="button">Открыть файл</button><input type="file" id="file" accept=".json,.txt,application/json" hidden></label></div>
+      </details>
+    </section>
+  </aside>
+</div>
+<script src="3d_data.js"></script>
+<script>
+/* ---------- что можно ставить ---------- */
+const MATS = [['Т', 'Трава'], ['З', 'Земля'], ['П', 'Плотная земля'], ['Г', 'Красная глина'], ['Б', 'Булыжник'], ['К', 'Гладкий камень'], ['Р', 'Ростки'], ['В', 'Всходы'], ['Я', 'Грядка'], ['.', 'Пусто']];
+// вещи — те же, что в игре (src/02_items.js, 02_items2.js). foot — сколько клеток занимает в земле. Новую вещь игры — добавить и сюда
+const ITEMS = [
+  ['coffee', 'Банка кофе'], ['tin', 'Консервная банка'], ['beer', 'Банка пива'], ['glass', 'Зелёная бутылка'], ['milk', 'Пакет молока'], ['wormTin', 'Банка с червями'],
+  ['pipe', 'Ржавая труба', 2], ['tire', 'Огромная шина', 4], ['skeleton', 'Скелет Егора', 2],
+  ['beam', 'Брусок'], ['brick', 'Кирпич'], ['radiator', 'Батарея'], ['slipper', 'Тапочек'], ['boot', 'Сапог'], ['coal', 'Уголь'], ['gold', 'Золото'],
+  ['rug', 'Обрезок ковра'], ['cushion', 'Подушка'], ['basin', 'Железный таз'], ['ticket', 'Лотерейный билет'], ['cleaver', 'Тесак'], ['fishbone', 'Скелет рыбы'],
+  ['plank', 'Доска с дырками', 2], ['trashBag', 'Мусорный пакет'], ['tv', 'Телевизор', 2], ['fridgeDoor', 'Дверца холодильника', 2], ['fridge', 'Холодильник', 2],
+  ['chairFrame', 'Кресло', 4], ['pot', 'Горшок (с печатью)'], ['seal', 'Печать со звездой'], ['lantern', 'Фонарь'], ['ladder', 'Лестница'],
+];
+const INAME = Object.fromEntries(ITEMS.map(([k, n]) => [k, n])), IFOOT = Object.fromEntries(ITEMS.map(([k, , f]) => [k, f || 1]));
+const SHORT = k => (INAME[k] || k).split(' ')[0].slice(0, 6);
+const SHOP = (i, j, z) => j === 1 && i >= 2 && i <= 5 && z >= 3 && z <= 4;   // ниша лавки на правой стенке (в игре: SHOP в 00_start.js)
+const $ = id => document.getElementById(id);
+
+/* ---------- кубики из тех же текстур, что в игре ---------- */
+const SPR = {}, TOPS = {};
+function cube(code) {                                           // спрайт 64×64: верх ромбом, две видимые грани темнее
+  const c = document.createElement('canvas'); c.width = 64; c.height = 64; const x = c.getContext('2d'); x.imageSmoothingEnabled = false;
+  const [s2, s1, top] = TEXI[code];                              // в игре: [бок +x, бок +z, верх]
+  x.setTransform(1, .5, 0, 1, 0, 16); x.drawImage(s1, 0, 0, 32, 32); x.fillStyle = 'rgba(0,0,0,.28)'; x.fillRect(0, 0, 32, 32);
+  x.setTransform(1, -.5, 0, 1, 32, 32); x.drawImage(s2, 0, 0, 32, 32); x.fillStyle = 'rgba(0,0,0,.45)'; x.fillRect(0, 0, 32, 32);
+  x.setTransform(1, .5, -1, .5, 32, 0); x.drawImage(top, 0, 0, 32, 32);
+  return c;
+}
+const TEXI = {};
+async function loadTex() {
+  const ks = Object.keys(window.TEX3D);
+  await Promise.all(ks.map(k => Promise.all(window.TEX3D[k].map(src => new Promise(r => { const im = new Image(); im.onload = () => r(im); im.src = src }))).then(a => TEXI[k] = a)));
+  for (const [k] of MATS) if (k !== '.') { SPR[k] = cube(k); const t = document.createElement('canvas'); t.width = t.height = 32; t.getContext('2d').drawImage(TEXI[k][2], 0, 0); TOPS[k] = t.toDataURL() }
+}
+
+/* ---------- участок ---------- */
+// layers[z][строка j-1][столбец i-1]: клетки i, j = 1..5; i = 1 или j = 1 — стенки, 2..5 — яма. items: [тип, i, j, z, поворот], worms: [i, j, z]
+const blank = c => Array.from({ length: 5 }, () => Array(5).fill(c));
+function template() {
+  const L = []; for (let z = 0; z < 20; z++) L.push(blank(z === 0 ? 'Т' : z < 6 ? 'З' : z < 13 ? 'П' : 'К'));
+  return { v: 1, name: '', layers: L, items: [], worms: [[1, 3, 1], [4, 1, 2], [1, 2, 4], [3, 1, 6]] };
+}
+let P = template(), cur = 0, mode = 'blocks', brush = 'К', item = 'coffee', rot = 0, savedId = null;
+try { const d = JSON.parse(localStorage.getItem('tl_ctor_draft') || 'null'); if (d && d.layers && d.layers.length) P = d } catch (_) { }
+const draft = () => { try { localStorage.setItem('tl_ctor_draft', JSON.stringify(P)) } catch (_) { } };
+function status(t, cls) { const s = $('status'); s.textContent = t; s.className = 'status ' + (cls || '') }
+function change() { draft(); render(); status('Есть несохранённые изменения') }
+
+/* ---------- изометрия: как в игре — x вправо-вниз, z влево-вниз, слои вниз ---------- */
+const iso = $('iso'), ix = iso.getContext('2d');
+let W = 0, H = 0, S = 1;
+const TOPY = 8; let Z0 = 0; const org = (i, j, z) => [W / 2 + (i - j) * 32 - 32, TOPY + (i + j - 2) * 16 + (z - Z0) * 32];   // Z0 — верхний показанный слой у верха картинки
+function render() {
+  const L = P.layers.length; cur = Math.max(0, Math.min(cur, L - 1));
+  W = 360; H = TOPY + 8 * 16 + 32 + (L - ($('showAll').checked ? 0 : cur)) * 32 + 8;
+  const avail = Math.min(iso.parentElement.clientWidth || 400, 720); S = Math.max(1, Math.floor(avail / W));
+  iso.width = W; iso.height = H; iso.style.width = W * S + 'px'; iso.style.height = H * S + 'px'; ix.imageSmoothingEnabled = false;
+  const all = $('showAll').checked; Z0 = all ? 0 : cur;
+  for (let z = L - 1; z >= (all ? 0 : cur); z--) for (let s = 2; s <= 10; s++) for (let i = 1; i <= 5; i++) { const j = s - i; if (j < 1 || j > 5) continue;
+    let c = P.layers[z][j - 1][i - 1]; if (SHOP(i, j, z)) c = '.'; if (c === '.') continue;
+    const [x, y] = org(i, j, z); ix.drawImage(SPR[c], x, y);
+    if (z === cur && !all) { ix.fillStyle = 'rgba(255,255,255,.07)'; ix.beginPath(); ix.moveTo(x + 32, y); ix.lineTo(x + 64, y + 16); ix.lineTo(x + 32, y + 32); ix.lineTo(x, y + 16); ix.closePath(); ix.fill() } }
+  // черви и вещи — поверх
+  for (const [i, j, z] of P.worms) { if (!all && z < cur) continue; const [x, y] = org(i, j, z); ix.fillStyle = '#6fbf4a'; ix.strokeStyle = '#0a0'; const cx = i === 1 ? x + 48 : x + 16, cy = y + 34;
+    ix.beginPath(); ix.arc(cx, cy, 6, 0, 7); ix.fill(); ix.fillStyle = '#c8e89a'; ix.fillRect(cx - 2, cy - 2, 2, 2) }
+  ix.font = 'bold 9px system-ui'; ix.textAlign = 'center';
+  for (const [t, i, j, z, r] of P.items) { if (!all && z < cur) continue; const [x, y] = org(i, j, z), f = IFOOT[t];
+    const [cx, cy] = f === 4 ? [x + 32, y + 32] : f === 2 ? (r ? [x + 16, y + 24] : [x + 48, y + 24]) : [x + 32, y + 16];
+    ix.fillStyle = z === cur ? '#ffd34d' : '#b8952f'; ix.strokeStyle = '#000'; ix.lineWidth = 2; ix.beginPath(); ix.arc(cx, cy, 5, 0, 7); ix.fill(); ix.stroke();
+    if (z === cur) { ix.lineWidth = 3; ix.strokeText(SHORT(t), cx, cy - 8); ix.fillStyle = '#fff'; ix.fillText(SHORT(t), cx, cy - 8) } }
+  $('layerLbl').textContent = `слой ${cur + 1} / ${L}`;
+  renderGrid(); renderLayers();
+}
+function renderGrid() {
+  const g = $('grid'); g.textContent = '';
+  for (let j = 1; j <= 5; j++) for (let i = 1; i <= 5; i++) {
+    const b = document.createElement('button'), c = P.layers[cur][j - 1][i - 1], wall = i === 1 || j === 1, shop = SHOP(i, j, cur);
+    b.className = 'cell' + (wall ? ' wall' : '') + (shop ? ' shop' : '') + (c === '.' ? ' empty' : '');
+    if (c !== '.' && !shop) b.style.backgroundImage = `url(${TOPS[c]})`;
+    b.setAttribute('aria-label', `клетка ${i},${j}: ${shop ? 'лавка' : MATS.find(m => m[0] === c)[1]}`);
+    const it = P.items.find(([, a, bb, z]) => a === i && bb === j && z === cur); if (it) { const e = document.createElement('b'); e.textContent = SHORT(it[0]) + (IFOOT[it[0]] === 2 ? (it[4] ? '↙' : '↘') : ''); b.append(e) }
+    if (P.worms.some(([a, bb, z]) => a === i && bb === j && z === cur)) b.append(Object.assign(document.createElement('i'), { className: 'wm' }));
+    b.addEventListener('click', () => tapCell(i, j)); g.append(b) }
+}
+function tapCell(i, j) {
+  if (SHOP(i, j, cur)) { status('Тут ниша лавки торговца', 'err'); return }
+  const pit = i >= 2 && j >= 2;
+  if (mode === 'blocks') { P.layers[cur][j - 1][i - 1] = brush; return change() }
+  if (mode === 'erase') { P.items = P.items.filter(([, a, b, z]) => !(a === i && b === j && z === cur)); P.worms = P.worms.filter(([a, b, z]) => !(a === i && b === j && z === cur)); return change() }
+  if (mode === 'worms') {
+    if (!((i === 1) !== (j === 1))) { status('Черви живут на стенке за ямой: верхний ряд или левый столбец (кроме угла)', 'err'); return }
+    const k = P.worms.findIndex(([a, b, z]) => a === i && b === j && z === cur); if (k >= 0) P.worms.splice(k, 1); else P.worms.push([i, j, cur]); return change() }
+  if (mode === 'items') {
+    if (!pit) { status('Вещи закапываются только в яме', 'err'); return }
+    const f = IFOOT[item];
+    if (f === 2 && (rot ? j > 4 : i > 4)) { status('Длинная вещь не помещается — выбери клетку ближе к началу или поверни', 'err'); return }
+    if (f === 4 && (i > 4 || j > 4)) { status('Большая вещь занимает 2×2 — выбери клетку левее и выше', 'err'); return }
+    P.items = P.items.filter(([, a, b, z]) => !(a === i && b === j && z === cur)); P.items.push([item, i, j, cur, f === 1 ? 0 : rot]); return change() }
+}
+function renderLayers() {
+  const box = $('layers'); box.textContent = '';
+  P.layers.forEach((L, z) => { const b = document.createElement('button'); if (z === cur) b.classList.add('on');
+    const c = document.createElement('canvas'); c.width = c.height = 10; const x = c.getContext('2d');
+    L.forEach((row, j) => row.forEach((code, i) => { x.fillStyle = code === '.' ? '#05080c' : avgCol(code); x.fillRect(i * 2, j * 2, 2, 2) }));
+    const n = P.items.filter(it => it[3] === z).length, w = P.worms.filter(it => it[2] === z).length;
+    b.append(c, `Слой ${z + 1}` + (n ? ` · вещей ${n}` : '') + (w ? ` · черви ${w}` : ''));
+    b.addEventListener('click', () => { cur = z; render() }); box.append(b) });
+}
+const AVG = {}; function avgCol(code) { if (AVG[code]) return AVG[code]; const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d'); x.drawImage(TEXI[code][2], 0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; return AVG[code] = `rgb(${d[0]},${d[1]},${d[2]})` }
+
+/* ---------- инструменты ---------- */
+function setMode(m) { mode = m; for (const [k, id] of [['blocks', 'Blocks'], ['items', 'Items'], ['worms', 'Worms'], ['erase', 'Erase']]) { $('t' + id).classList.toggle('on', m === k); $('p' + id).hidden = m !== k } }
+for (const [k, id] of [['blocks', 'Blocks'], ['items', 'Items'], ['worms', 'Worms'], ['erase', 'Erase']]) $('t' + id).addEventListener('click', () => setMode(k));
+function buildPalette() {
+  const pal = $('pal');
+  for (const [k, n] of MATS) { const b = document.createElement('button'); b.dataset.k = k; if (k === brush) b.classList.add('on');
+    if (k === '.') { const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'); x.strokeStyle = '#557'; x.setLineDash([3, 3]); x.strokeRect(4, 4, 24, 24); b.append(c) }
+    else { const c = document.createElement('canvas'); c.width = c.height = 64; c.getContext('2d').drawImage(SPR[k], 0, 0); b.append(c) }
+    b.append(n); b.addEventListener('click', () => { brush = k; pal.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)) }); pal.append(b) }
+  const box = $('items');
+  for (const [k, n, f] of ITEMS) { const b = document.createElement('button'); b.dataset.k = k; if (k === item) b.classList.add('on');
+    b.append(n, Object.assign(document.createElement('i'), { textContent: f === 4 ? '2×2' : f === 2 ? '2 клетки' : '' }));
+    b.addEventListener('click', () => { item = k; box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); $('itemSel').textContent = n }); box.append(b) }
+  $('itemSel').textContent = INAME[item];
+}
+$('rot').addEventListener('click', () => { rot = rot ? 0 : 1; $('rot').textContent = rot ? 'Повернуть: поперёк ↙' : 'Повернуть: вдоль ↘' });
+$('up').addEventListener('click', () => { cur = Math.max(0, cur - 1); render() });
+$('down').addEventListener('click', () => { cur = Math.min(P.layers.length - 1, cur + 1); render() });
+$('showAll').addEventListener('change', render);
+$('fill').addEventListener('click', () => { for (let j = 2; j <= 5; j++) for (let i = 2; i <= 5; i++) P.layers[cur][j - 1][i - 1] = brush; change() });
+$('fillWall').addEventListener('click', () => { for (let k = 1; k <= 5; k++) { P.layers[cur][0][k - 1] = brush; P.layers[cur][k - 1][0] = brush } change() });
+const shiftZ = (from, d) => { for (const it of P.items) if (it[3] >= from) it[3] += d; for (const w of P.worms) if (w[2] >= from) w[2] += d };
+$('addAbove').addEventListener('click', () => { P.layers.splice(cur, 0, blank('З')); shiftZ(cur, 1); change() });
+$('addBelow').addEventListener('click', () => { P.layers.splice(cur + 1, 0, blank('З')); shiftZ(cur + 1, 1); cur++; change() });
+$('dup').addEventListener('click', () => { P.layers.splice(cur + 1, 0, P.layers[cur].map(r => r.slice())); shiftZ(cur + 1, 1); cur++; change() });
+$('rmLayer').addEventListener('click', () => { if (P.layers.length < 2) return; P.items = P.items.filter(it => it[3] !== cur); P.worms = P.worms.filter(w => w[2] !== cur);
+  P.layers.splice(cur, 1); shiftZ(cur + 1, -1); change() });
+
+/* ---------- сохранение, библиотека, текст ---------- */
+const lib = () => { try { return JSON.parse(localStorage.getItem('tl_ctor_lib') || '[]') } catch (_) { return [] } };
+const setLib = l => localStorage.setItem('tl_ctor_lib', JSON.stringify(l));
+function clean(p) { return { v: 1, name: p.name || '', layers: p.layers, items: p.items, worms: p.worms } }
+function valid(p) { return p && Array.isArray(p.layers) && p.layers.length && p.layers.every(L => Array.isArray(L) && L.length === 5 && L.every(r => r.length === 5 && r.every(c => MATS.some(m => m[0] === c)))) }
+function renderLib() {
+  const box = $('lib'); box.textContent = ''; const l = lib();
+  if (!l.length) { box.append(Object.assign(document.createElement('p'), { className: 'note', textContent: 'Пока пусто — «Сохранить» положит участок сюда.' })); return }
+  for (const e of l) { const r = document.createElement('div'); r.className = 'it';
+    const o = document.createElement('button'); o.textContent = 'Открыть'; o.addEventListener('click', () => { P = JSON.parse(JSON.stringify(e.p)); savedId = e.id; cur = 0; $('name').value = P.name; draft(); render(); status('Открыт: ' + (P.name || 'без названия'), 'ok') });
+    const d = document.createElement('button'); d.className = 'danger'; d.textContent = '✕'; d.setAttribute('aria-label', 'Удалить ' + e.p.name);
+    d.addEventListener('click', () => { if (d.dataset.sure) { setLib(lib().filter(x => x.id !== e.id)); renderLib() } else { d.dataset.sure = 1; d.textContent = 'Точно?' } });
+    r.append(o, Object.assign(document.createElement('span'), { textContent: (e.p.name || 'без названия') + ` · ${e.p.layers.length} сл.` }), d); box.append(r) }
+}
+$('name').addEventListener('input', () => { P.name = $('name').value; draft() });
+$('save').addEventListener('click', () => { P.name = $('name').value.trim(); const l = lib(); if (!savedId) savedId = 'p' + Date.now();
+  const k = l.findIndex(x => x.id === savedId), e = { id: savedId, p: clean(P) }; if (k >= 0) l[k] = e; else l.unshift(e); setLib(l); renderLib(); status('Сохранено', 'ok') });
+$('new').addEventListener('click', () => { P = template(); savedId = null; cur = 0; $('name').value = ''; draft(); render(); status('Новый участок: 20 слоёв, как обычный') });
+$('play').addEventListener('click', () => { localStorage.setItem('tl_test_plot', JSON.stringify(clean(P))); window.open('3d.html?test', '_blank') || (location.href = '3d.html?test') });
+const text = () => JSON.stringify(clean(P));
+$('copy').addEventListener('click', async () => { $('txt').value = text(); try { await navigator.clipboard.writeText($('txt').value); status('Скопировано — можно отправить', 'ok') } catch (_) { $('txt').select(); status('Выделил текст — скопируй вручную') } });
+$('dl').addEventListener('click', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text()], { type: 'application/json' })); a.download = (P.name || 'участок').replace(/[^\wа-яё -]+/gi, '').trim() + '.json'; a.click() });
+function loadText(t) { try { const p = JSON.parse(t); if (!valid(p)) throw 0; P = { v: 1, name: p.name || '', layers: p.layers, items: p.items || [], worms: p.worms || [] }; savedId = null; cur = 0; $('name').value = P.name; draft(); render(); status('Загружено', 'ok') }
+  catch (_) { status('Не похоже на участок из конструктора', 'err') } }
+$('load').addEventListener('click', () => loadText($('txt').value));
+$('upBtn').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', async () => { const f = $('file').files[0]; if (f) loadText(await f.text()); $('file').value = '' });
+window.addEventListener('resize', () => render());
+window.CTOR = { get P() { return P }, set P(v) { P = v; render() }, setMode, tapCell, set brush(v) { brush = v }, set item(v) { item = v }, set rot(v) { rot = v }, set cur(v) { cur = v; render() } };   // для автотестов
+
+loadTex().then(() => { buildPalette(); $('name').value = P.name || ''; render(); renderLib() });
+</script>
+</body>
+</html>

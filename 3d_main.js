@@ -120,9 +120,15 @@ function genPlot(r, seed) {
   for (let z = 0; z < 10; z++) out.push([0, 1, 2].map(() => ['К', 'К', 'К']));
   return out;
 }
-const GAME = await loadGame(); BOOT.step(40);
+/* проба участка из конструктора (constructor.html → «Играть»): 3d.html?test берёт участок из памяти браузера;
+   игра идёт как обычно, но ничего не сохраняет и не трогает настоящий прогресс */
+const TEST = (() => { if (!new URLSearchParams(location.search).has('test')) return null;
+  try { const c = JSON.parse(lsGet('tl_test_plot') || 'null'); return c && Array.isArray(c.layers) && c.layers.length ? c : null } catch (_) { return null } })();
+const GAME = TEST ? { v: GAME_V, c: 0, p: 0, pl: { r: 'g', s: 1, n: 0, k: 't', custom: 1 }, d: null, u: [], st: { f: 0, e: 0 }, w: null, nx: null, items: [], fresh: false, ok: false, test: true }
+  : await loadGame(); BOOT.step(40);
 if (!GAME.tx || !(GAME.tx.until > 0)) { const now = Date.now(); GAME.tx = { t0: now, until: now + 30 * 864e5, L: [] } }   // налог на землю: срок — через месяц от первого запуска (магазин — src/19_shop.js)
-const PLOT = GAME.pl.h ? window.PLOT3D : genPlot(GAME.pl.r, GAME.pl.s), TEX = window.TEX3D;
+const CUSTOM = TEST;                                           // участок, собранный руками: слои 5×5 (стенки и яма), вещи и черви — как задумано
+const PLOT = CUSTOM ? CUSTOM.layers.concat(Array.from({ length: 10 }, () => null)) : GAME.pl.h ? window.PLOT3D : genPlot(GAME.pl.r, GAME.pl.s), TEX = window.TEX3D;
 const N = 6, DIG = PLOT.length - 10, BOT = DIG + 10;   // ниже дна ямы — ещё 10 слоёв цельного камня, чтобы мир не обрывался            // сетка 6×6: две декоративные стенки сзади и сбоку, яма — передние 4×4; нижние 10 слоёв срезаны
 const PIT0 = 2, PIT1 = 6, PC = (PIT0 + PIT1) / 2; // яма занимает x,z от 2 до 6
 const ACT = []; for (let j = PIT0; j < PIT1; j++) for (let i = PIT0; i < PIT1; i++) ACT.push([i, j]);
@@ -216,7 +222,7 @@ const d = GAME.d && GAME.d.length === ACT.length ? GAME.d.map(v => Math.max(0, M
 // яму 4×4 собираем из него зеркально, ближняя к яме декоративная стенка берёт кольцо плана, дальняя — просто земля
 const MIR = [1, 2, 2, 1];
 const pm = v => v >= PIT0 ? MIR[v - PIT0] : 0;
-const code = (i, j, z) => z >= DIG ? 'К' : inShop(i, j, z) ? '.' : (i === 0 || j === 0) ? '*' : PLOT[z][pm(j)][pm(i)];
+const code = (i, j, z) => z >= DIG ? 'К' : inShop(i, j, z) ? '.' : (i === 0 || j === 0) ? '*' : CUSTOM ? (PLOT[z][j - 1] || [])[i - 1] || 'З' : PLOT[z][pm(j)][pm(i)];
 function settle() { for (let a = 0; a < ACT.length; a++) while (d[a] < DIG && code(ACT[a][0], ACT[a][1], d[a]) === '.') d[a]++ }
 settle();
 const cur = () => Math.min(...d);
@@ -777,11 +783,22 @@ function placeBuried(type, z) {
     else { if (!cellOk(b, a) || !cellOk(b, a + 1)) return false; x = b + .5; zz = a + 1; ry = Math.PI / 2 + flip } }
   else { const [i, j] = ACT[Math.random() * ACT.length | 0]; if (!cellOk(i, j)) return false;
     if (T.align) { x = i + .5; zz = j + .5; ry = (Math.random() * 4 | 0) * ZR + rnd(-.1, .1) } else { x = i + .5 + rnd(-.15, .15); zz = j + .5 + rnd(-.15, .15); ry = rnd(0, 6.28) } }
+  return buryAt(type, x, zz, ry, z);
+}
+function buryAt(type, x, zz, ry, z) {                          // закопать вещь: невидима, пока не раскопают все клетки ямы, которые она задевает
   const t = makeTrash(type, x, -(z + 1) * BH + .01, zz, ry, z); t.g.visible = false;
   const cells = new Set();
   t.g.traverse(o => { if (!o.isMesh) return; const bb = new THREE.Box3().setFromObject(o, true);
     for (let a = 0; a < ACT.length; a++) { const [i, j] = ACT[a]; if (bb.max.x > i + .03 && bb.min.x < i + .97 && bb.max.z > j + .03 && bb.min.z < j + .97) cells.add(a) } });
   t.cells = [...cells]; return true;
+}
+/* вещи участка из конструктора: [тип, клетка i, клетка j, слой, поворот 0/1]. Длинная вещь лежит от клетки вправо (поворот 0) или вниз (1), квадрат 2×2 — от клетки вправо-вниз */
+function buryCustom(list) {
+  for (const [type, i, j, z, rot] of list || []) { const T = TYPES[type]; if (!T || z >= DIG) continue;
+    const [fw, fd] = T.foot || [1, 1];
+    if (fw === 2 && fd === 2) buryAt(type, i + 1, j + 1, rot ? ZR : 0, z);
+    else if (fw === 2) buryAt(type, rot ? i + .5 : i + 1, rot ? j + 1 : j + .5, rot ? ZR : 0, z);
+    else buryAt(type, i + .5, j + .5, rot ? ZR : 0, z) }
 }
 function lootPick(L, kind, z) {                                // роль по типу участка, потом предмет по весу; роли без предметов (пока) — мусор
   const W = (PLOT_KINDS[kind] || PLOT_KINDS.t).w, pool = role => L.items.filter(([, r, , z0]) => r === role && z >= z0);
@@ -792,6 +809,7 @@ function lootPick(L, kind, z) {                                // роль по 
   return P[P.length - 1][0];
 }
 function genTrash() {
+  if (CUSTOM) return buryCustom(CUSTOM.items);
   const pl = GAME.pl, L = LOOTS[pl.lv]; if (!L) return genTrashV0();
   for (let z = 1; z < DIG; z++) for (let n = 0; n < 2; n++) {    // на слой — до двух предметов; шанс зависит от редкости участка
     if (Math.random() >= RAR[pl.r].trash) continue;
@@ -1872,6 +1890,7 @@ function placeHouse(strs) {
 }
 const stGetTry = (keys, cb, k = 0) => stGet(keys, v => v || k >= 2 ? cb(v) : setTimeout(() => stGetTry(keys, cb, k + 1), 800));
 function loadHouse() {
+  if (GAME.test) return;                                       // проба участка: дом пустой и не сохраняется
   if (GAME.houseBak != null) { placeHouse([GAME.houseBak]); saveHouse(true); return }
   stGetTry(['house'], v => {
     if (!v) { LOG.add('load', 'дом: хранилище не ответило — дом не сохраняется до перезапуска'); return }
@@ -2647,7 +2666,8 @@ function faceFrame(i, j, z, f) {                                // грань +x
 }
 const onFace = (F, a, b, t) => F.c.clone().addScaledVector(F.u, a).addScaledVector(F.v, b).addScaledVector(F.n, t);
 // гнёзда червей — на ближних к яме гранях декоративных стенок, каждые 2 слоя, по очереди слева и справа
-const SPOTS = [['L', 3, 1], ['R', 4, 2], ['L', 2, 4], ['R', 3, 6], ['L', 4, 8], ['R', 5, 10], ['L', 3, 12], ['R', 2, 14], ['L', 5, 16], ['R', 4, 18]]
+const SPOTS = (CUSTOM ? (CUSTOM.worms || []).filter(([i, j, z]) => (i === 1) !== (j === 1) && z < DIG).map(([i, j, z]) => i === 1 ? ['L', j, z] : ['R', i, z])   // в конструкторе — где поставили
+  : [['L', 3, 1], ['R', 4, 2], ['L', 2, 4], ['R', 3, 6], ['L', 4, 8], ['R', 5, 10], ['L', 3, 12], ['R', 2, 14], ['L', 5, 16], ['R', 4, 18]])
   .map(([s, k, z]) => { const i = s === 'L' ? 1 : k, j = s === 'L' ? k : 1; return { i, j, z, F: faceFrame(i, j, z, s === 'L' ? 0 : 4), state: 0, v0: 0, vn: 0, br: -1 } });
 if (GAME.w) SPOTS.forEach((s, k) => s.state = GAME.w[k] | 0);   // черви из сохранения
 const DECO = { items: [], byKey: new Map(), moss: null, lich: null, mossBase: null };
@@ -3816,7 +3836,7 @@ function gameItems() {
     .concat(CH.state === 'ladder' && (CH.lad.carry || CH.lad.ph === 'sling' || (CH.lad.ph === 'place' && !LADS.has(ladKey(CH.lad.C.s, CH.lad.C.k, CH.lad.ext.z)))) ? ['ladder,' + r3(CH.x) + ',' + r3(Math.max(.3, CH.y + .5)) + ',' + r3(CH.z) + ',0,0,0,1'] : []);   // лестница на боку
 }
 async function saveGame(force, items) {
-  if (!GAME.ok) { if (!GSAVE.warned) { GSAVE.warned = true; toast('Сохранение не загрузилось — прогресс этой сессии не запишется') } return false }
+  if (!GAME.ok) { if (!GSAVE.warned) { GSAVE.warned = true; if (!GAME.test) toast('Сохранение не загрузилось — прогресс этой сессии не запишется') } return false }
   if (GSAVE.busy || GAME.moving && !items) return false;          // переезд: пишем только запись нового участка, остальное ждёт перезагрузки
   const recs = items || gameItems();
   if (!GAME.moving) chSpot();
@@ -4011,7 +4031,7 @@ function plotIcon(r) {
 }
 Object.assign(window.__dbg, { GAME, saveGame, digAll: () => { for (let k = 0; k < 600 && cur() < DIG; k++) digCell(d.indexOf(cur())) } });
 // для автопроверок (tests/): создать вещь, мешок, телефон, проверки переноски — игре это ничем не мешает
-Object.assign(window.__dbg, { LOOT_V, LOOTS, lootPick, removeTrash, makeTrash, TYPES, CATS, PRICE, BAG, BC, bagOpen, bagClose, floorY, ACT, holdFreeAt, upFreeAt, trashOverlap, openPhone, closePhone, PH, SMS });
+Object.assign(window.__dbg, { CUSTOM, SPOTS, code, LOOT_V, LOOTS, lootPick, removeTrash, makeTrash, TYPES, CATS, PRICE, BAG, BC, bagOpen, bagClose, floorY, ACT, holdFreeAt, upFreeAt, trashOverlap, openPhone, closePhone, PH, SMS });
 Object.defineProperty(window.__dbg, 'VCAM', { get: () => VCAM });   // живая ссылка: Object.assign скопировал бы только текущее значение
 
 /* ---------- заставка: убираем, когда мир собран — дом загружен, вещи перестали падать и катиться ----------
@@ -4030,7 +4050,7 @@ if (BOOT.el) {
     const t = performance.now(), live = trash.filter(x => x.active && x.body && !x.held), calm = live.filter(x => x.body.sleepState === CANNON.Body.SLEEPING || x.body.velocity.lengthSquared() < .004);
     const house = SAVE.loaded || t - t0 > 6000, frac = live.length ? calm.length / live.length : 1;
     BOOT.step(65 + 30 * Math.min(frac, (t - t0) / (move ? BOOT_MIN_MOVE : BOOT_MIN)) * (house ? 1 : .6));
-    if (t > BOOT_MAX || (t > (move ? BOOT_MIN_MOVE : BOOT_MIN) && house && frac > .97)) { BOOT.done(); LOG.add('boot', `заставка ${(t / 1000).toFixed(1)} с` + (t > BOOT_MAX ? ' (не дождались, пока всё уляжется)' : '')); return }
+    if (t > BOOT_MAX || (t > (move ? BOOT_MIN_MOVE : BOOT_MIN) && house && frac > .97)) { BOOT.done(); if (GAME.test) setTimeout(() => toast(`Проба участка${CUSTOM.name ? ' «' + CUSTOM.name + '»' : ''} — ничего не сохраняется`, 3), 600); LOG.add('boot', `заставка ${(t / 1000).toFixed(1)} с` + (t > BOOT_MAX ? ' (не дождались, пока всё уляжется)' : '')); return }
     setTimeout(tick, 150);
   };
   tick();
