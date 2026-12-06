@@ -296,10 +296,11 @@ function genTrashV0() {                                        // участки
    поэтому ДОБАВЛЯЯ ПРЕДМЕТ, НЕ ПРАВЬ СТАРУЮ ВЕРСИЮ: скопируй последнюю в новый номер, правь копию и подними LOOT_V (он в 00_start.js) */
 const ROLES = { earn: 'Заработок', furn: 'Мебель', art: 'Артефакт', gear: 'Снаряжение' };
 const PLOT_KINDS = {
-  t: { name: 'Мусорный', w: { earn: 90, furn: 7, art: 3 } },
-  f: { name: 'Мебельный', w: { earn: 30, furn: 60, art: 10 } },
-  a: { name: 'Артефактный', w: { earn: 35, furn: 15, art: 50 } },
+  t: { name: 'Мусорный', short: 'мусор', col: '#c9a27a', w: { earn: 90, furn: 7, art: 3 } },
+  f: { name: 'Мебельный', short: 'мебель', col: '#f0a04b', w: { earn: 30, furn: 60, art: 10 } },
+  a: { name: 'Артефактный', short: 'артефакт', col: '#5fd0c0', w: { earn: 35, furn: 15, art: 50 } },
 };
+const KIND_ODDS = [['t', 60], ['f', 25], ['a', 15]];          // какой тип участка выпадает в рулетке (независимо от редкости)
 const LOOTS = {
   1: { // [тип, роль, вес внутри роли, с какого слоя]; одно на участок: [тип, с какого слоя, разброс слоёв]
     items: [['coffee', 'earn', 26, 1], ['tin', 'earn', 20, 1], ['beer', 'earn', 12, 1], ['glass', 'earn', 10, 1], ['milk', 'earn', 10, 1], ['pipe', 'earn', 22, 1]],
@@ -321,6 +322,14 @@ const LOOTS = {
       ['beam', 'earn', 9, 1], ['brick', 'earn', 11, 1], ['slipper', 'earn', 7, 1], ['boot', 'earn', 6, 2], ['radiator', 'earn', 5, 3], ['coal', 'earn', 7, 6], ['gold', 'earn', 2, 10],
       ['rug', 'earn', 7, 1], ['cushion', 'earn', 6, 1], ['basin', 'earn', 4, 2], ['ticket', 'earn', 2, 4], ['cleaver', 'earn', 4, 3], ['fishbone', 'earn', 5, 2],
       ['plank', 'earn', 7, 1], ['trashBag', 'earn', 5, 1], ['tv', 'earn', 3, 3], ['fridgeDoor', 'earn', 2, 4], ['chairFrame', 'earn', 2, 3], ['fridge', 'earn', 1, 6],
+      ['pot', 'art', 3, 4], ['seal', 'art', 1, 8]],
+    once: [['tire', 5, 9], ['skeleton', 9, 9]],
+  },
+  5: { // мебель (для дома и Розовых): батарея, ковёр, подушка, телевизор, кресло, холодильник и его дверца
+    items: [['coffee', 'earn', 26, 1], ['tin', 'earn', 20, 1], ['beer', 'earn', 12, 1], ['glass', 'earn', 10, 1], ['milk', 'earn', 10, 1], ['pipe', 'earn', 22, 1],
+      ['beam', 'earn', 9, 1], ['brick', 'earn', 11, 1], ['slipper', 'earn', 7, 1], ['boot', 'earn', 6, 2], ['coal', 'earn', 7, 6], ['gold', 'earn', 2, 10],
+      ['basin', 'earn', 4, 2], ['ticket', 'earn', 2, 4], ['cleaver', 'earn', 4, 3], ['fishbone', 'earn', 5, 2], ['plank', 'earn', 7, 1], ['trashBag', 'earn', 5, 1],
+      ['rug', 'furn', 8, 1], ['cushion', 'furn', 8, 1], ['radiator', 'furn', 6, 2], ['tv', 'furn', 5, 3], ['chairFrame', 'furn', 4, 3], ['fridgeDoor', 'furn', 4, 4], ['fridge', 'furn', 2, 6],
       ['pot', 'art', 3, 4], ['seal', 'art', 1, 8]],
     once: [['tire', 5, 9], ['skeleton', 9, 9]],
   },

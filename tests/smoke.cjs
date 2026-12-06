@@ -157,6 +157,9 @@ const SCEN = {
     await p.evaluate(() => window.__dbg.digAll()); await p.waitForTimeout(500);
     await p.locator('#mapbtn').click(); await p.waitForTimeout(400); await p.locator('.rl-go').click(); await p.waitForTimeout(6500);
     ok(srv.luck === 2 && await p.evaluate(() => window.__dbg.GAME.lk === 2 && !!window.__dbg.GAME.nx), 'крутка с удачей: сервер списал одну', 'на сервере ' + srv.luck);
+    const nk = await p.evaluate(() => ({ k: window.__dbg.GAME.nx.k, lv: window.__dbg.GAME.nx.lv, res: document.querySelector('.rl-res').textContent, kinds: document.querySelector('.rl-kinds').textContent }));
+    ok(['t', 'f', 'a'].includes(nk.k) && /участок/.test(nk.res) && /Мебельный 25%/.test(nk.kinds), 'у выпавшего участка есть тип, он показан в рулетке, шансы типов видны', JSON.stringify(nk));
+    await p.screenshot({ path: path.join(OUT, 'roulette_kind.png') });
     await p.locator('#mapclose').click();
     // кирка 2×2 — в новой игре, чтобы яма была нетронутой
   },
@@ -247,6 +250,10 @@ const SCEN = {
     await reload(p);
     const g3 = await p.evaluate(() => ({ lv: window.__dbg.GAME.pl.lv, n: window.__dbg.trash.filter(t => t.layer > 0).length }));
     ok(g3.lv === undefined && g3.n > 10, 'старый участок без версии таблицы — по-старому', JSON.stringify(g3));
+    // типы участков: на мебельном мебели больше всего, на артефактном — артефактов
+    const share = await p.evaluate(() => { const D = window.__dbg, L = D.LOOTS[D.LOOT_V], role = t => L.items.find(e => e[0] === t)[1], out = {};
+      for (const k of ['t', 'f', 'a']) { const c = { earn: 0, furn: 0, art: 0 }; for (let i = 0; i < 3000; i++) c[role(D.lootPick(L, k, 12))]++; out[k] = c } return out });
+    ok(share.f.furn > share.f.earn && share.a.art > share.a.earn && share.t.earn > 2500, 'мебельный участок — в основном мебель, артефактный — артефакты, мусорный — мусор', JSON.stringify(share));
     // контейнер: разбил — внутри вываливается что-то ещё
     const c = await p.evaluate(() => { const D = window.__dbg; D.TYPES.testBox = { ...D.TYPES.pipe, breaks: true, pieces: [], drops: ['coffee', 'tin', 'beer'] };
       const n0 = D.trash.filter(t => t.active).length; const t = T.spawn('testBox', 4.5, .4, 4.5); D.breakTrash(t);

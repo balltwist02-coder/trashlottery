@@ -61,7 +61,7 @@ const PLOT_ODDS = [['g', 70], ['b', 25], ['p', 5]], GUAR = 10, SPIN_STARS = 20, 
 .rl-strip{position:absolute;left:0;top:10px;display:flex;gap:6px;will-change:transform}
 .rl-card{flex:none;width:76px;height:98px;border-radius:3px;background:#1e1813;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
   box-shadow:inset 0 0 0 2px var(--rc),inset 0 -14px 18px -10px var(--rc);font:600 10px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#e9f0ee;text-align:center}
-.rl-card canvas{width:44px;height:44px;image-rendering:pixelated}
+.rl-card canvas{position:static;transform:none;width:44px;height:44px;image-rendering:pixelated}
 .rl-card.win{animation:rlwin 1s ease-in-out infinite alternate}
 @keyframes rlwin{to{box-shadow:inset 0 0 0 3px var(--rc),0 0 18px var(--rc),inset 0 -20px 24px -10px var(--rc)}}
 .rl-mark{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#f2c14e;box-shadow:0 0 8px #f2c14e;z-index:2}
@@ -75,7 +75,7 @@ const PLOT_ODDS = [['g', 70], ['b', 25], ['p', 5]], GUAR = 10, SPIN_STARS = 20, 
 .rl-go.star{background:#f7c948}
 .rl-note{margin:6px 0 0;font:500 11.5px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--muted);text-align:center}
 .pl-card{margin-top:12px;padding:10px 12px;border-radius:2px;background:#1a1612;box-shadow:inset 0 0 0 2px #2a221b;display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center}
-.pl-card canvas{width:54px;height:54px;image-rendering:pixelated;border-radius:2px}
+.pl-card canvas{position:static;transform:none;width:54px;height:54px;image-rendering:pixelated;border-radius:2px}
 .pl-card h3{margin:0 0 4px;font:700 14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg)}
 .pl-chip{display:inline-block;padding:1px 7px;border-radius:9px;font:700 11px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#101010;margin-left:6px;vertical-align:1px}
 .pl-stats{display:grid;grid-template-columns:auto auto;gap:2px 12px;font:500 12.5px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--muted)}
@@ -87,6 +87,9 @@ const PLOT_ODDS = [['g', 70], ['b', 25], ['p', 5]], GUAR = 10, SPIN_STARS = 20, 
 .rl.arrest .rl-strip{filter:grayscale(.85) brightness(.55)}
 .rl-go.tax{background:#d8262c;color:#fff}
 .rl-luck{color:#7fe07a;font-weight:700}
+.rl-kind{font-weight:800;font-size:9.5px;letter-spacing:.02em}
+.rl-kinds{flex-basis:100%;display:flex;gap:10px;font-weight:700}
+.pl-card h3 .pl-chip+.pl-chip{margin-left:4px}
 `; document.head.appendChild(st) }
 
 /* значок участка: срез земли — трава, слои по редкости, рамка цветом редкости */
@@ -112,10 +115,13 @@ function plotIcon(r) {
   const done = () => cur() >= DIG;
   const CW = 76, STEP = 82;
   let spinning = false;
-  const cardEl = r => { const c = h('div', 'rl-card'); c.style.setProperty('--rc', RAR[r].col); c.append(plotIcon(r), h('div', '', RAR[r].name), h('div', '', RAR[r].layers + ' слоёв')); return c };
+  const kindOf = pl => PLOT_KINDS[pl && pl.k] || PLOT_KINDS.t;   // участки до типов — мусорные
+  const cardEl = (r, k) => { const c = h('div', 'rl-card'); c.style.setProperty('--rc', RAR[r].col); const kd = h('div', 'rl-kind', PLOT_KINDS[k].short); kd.style.color = PLOT_KINDS[k].col;
+    c.append(plotIcon(r), h('div', '', RAR[r].name), kd); return c };
+  const rollKind = () => { let x = Math.random() * 100; for (const [k, w] of KIND_ODDS) if ((x -= w) < 0) return k; return 't' };
   const roll = lucky => { if (GAME.p >= GUAR - 1) return 'p'; let x = Math.random() * 100; for (const [r, w] of plotOdds(lucky)) if ((x -= w) < 0) return r; return 'g' };   // с удачей — свои шансы
   const filler = () => { let x = Math.random() * 100; for (const [r, w] of [['g', 60], ['b', 28], ['p', 12]]) if ((x -= w) < 0) return r; return 'g' };
-  function fillStrip(win, at, total) { strip.textContent = ''; for (let k = 0; k < total; k++) strip.append(cardEl(k === at ? win : filler())) }
+  function fillStrip(win, wk, at, total) { strip.textContent = ''; for (let k = 0; k < total; k++) strip.append(k === at ? cardEl(win, wk) : cardEl(filler(), rollKind())) }
   const offsetFor = (at, jit) => at * STEP + CW / 2 - rl.clientWidth / 2 + jit;
   function renderOdds() {
     odds.textContent = '';
@@ -124,10 +130,12 @@ function plotIcon(r) {
       s.append(b, `${RAR[r].name} ${w}%` + (GAME.lk > 0 ? ` → ${+l.toFixed(1)}%` : '')); odds.append(s) });
     if (GAME.lk > 0) odds.append(h('span', 'rl-luck', `🍀 Удача: ещё ${GAME.lk} ${GAME.lk === 1 ? 'крутка' : 'крутки'}`));
     odds.append(h('span', '', `Гарант фиолетового: через ${Math.max(1, GUAR - GAME.p)}`));
+    const ko = h('div', 'rl-kinds'); for (const [k, w] of KIND_ODDS) { const s = h('span', '', `${PLOT_KINDS[k].name} ${w}%`); s.style.color = PLOT_KINDS[k].col; ko.append(s) } odds.append(ko);
   }
   function renderCard() {
     card.textContent = ''; const r = GAME.pl.r, ic = plotIcon(r);
     const info = h('div'), t = h('h3', '', `Участок №${GAME.pl.n}`), chip = h('span', 'pl-chip', RAR[r].name); chip.style.background = RAR[r].col; t.append(chip);
+    const kc = h('span', 'pl-chip', kindOf(GAME.pl).name); kc.style.background = kindOf(GAME.pl).col; t.append(kc);
     const s = h('div', 'pl-stats');
     for (const [k, v] of [['Прокопано слоёв', `${Math.min(cur(), DIG)} / ${DIG}`], ['Найдено мусора', GAME.st.f], ['Заработано здесь', GAME.st.e + ' 🪙']]) s.append(h('span', '', k), h('b', '', String(v)));
     info.append(t, s); card.append(ic, info);
@@ -144,14 +152,14 @@ function plotIcon(r) {
   function render() {
     renderOdds(); renderCard(); renderButton();
     if (spinning) return;
-    if (GAME.nx) { fillStrip(GAME.nx.r, 3, 7); requestAnimationFrame(() => { strip.style.transform = `translateX(${-offsetFor(3, 0)}px)`; strip.children[3].classList.add('win') }); res.textContent = `Выпал: ${RAR[GAME.nx.r].name} участок · ${RAR[GAME.nx.r].layers} слоёв` }
-    else { fillStrip(GAME.pl.r, 3, 7); requestAnimationFrame(() => strip.style.transform = `translateX(${-offsetFor(3, 0)}px)`); res.textContent = '' }
+    if (GAME.nx) { fillStrip(GAME.nx.r, kindOf(GAME.nx) === PLOT_KINDS.t ? 't' : GAME.nx.k, 3, 7); requestAnimationFrame(() => { strip.style.transform = `translateX(${-offsetFor(3, 0)}px)`; strip.children[3].classList.add('win') }); res.textContent = `Выпал: ${RAR[GAME.nx.r].name} ${kindOf(GAME.nx).name.toLowerCase()} участок · ${RAR[GAME.nx.r].layers} слоёв` }
+    else { fillStrip(GAME.pl.r, kindOf(GAME.pl) === PLOT_KINDS.t ? 't' : GAME.pl.k, 3, 7); requestAnimationFrame(() => strip.style.transform = `translateX(${-offsetFor(3, 0)}px)`); res.textContent = '' }
   }
   async function spin() {
     if (spinning || GAME.nx || taxDue()) return; spinning = true; renderButton();
     const r = roll(await takeLuck()); GAME.p = r === 'p' ? 0 : GAME.p + 1;   // удачу списывает сервер; каждая крутка — одна удача
-    GAME.nx = { r, s: newSeed(), n: GAME.pl.n + 1, lv: LOOT_V, k: 't' }; saveGame(true);          // результат записан до анимации
-    const AT = 42, TOTAL = 48, jit = (Math.random() - .5) * CW * .7; fillStrip(r, AT, TOTAL);
+    const kind = rollKind(); GAME.nx = { r, s: newSeed(), n: GAME.pl.n + 1, lv: LOOT_V, k: kind }; saveGame(true);          // результат записан до анимации
+    const AT = 42, TOTAL = 48, jit = (Math.random() - .5) * CW * .7; fillStrip(r, kind, AT, TOTAL);
     const x1 = offsetFor(AT, jit), T = 5200, t0 = performance.now(); let lastK = -1; res.textContent = '';
     strip.style.transform = 'translateX(0px)';
     await new Promise(fin => {
@@ -164,7 +172,7 @@ function plotIcon(r) {
       requestAnimationFrame(step);
     });
     strip.children[AT].classList.add('win'); haptic(r === 'p' ? 'heavy' : 'medium');
-    res.textContent = `Выпал: ${RAR[r].name} участок · ${RAR[r].layers} слоёв`;
+    res.textContent = `Выпал: ${RAR[r].name} ${PLOT_KINDS[kind].name.toLowerCase()} участок · ${RAR[r].layers} слоёв`;
     spinning = false; renderOdds(); renderButton();
   }
   async function move() {
@@ -173,7 +181,7 @@ function plotIcon(r) {
     GAME.pl = GAME.nx; GAME.nx = null; GAME.moving = true; GAME.ps = null; GAME.u = []; GAME.st = { f: 0, e: 0 }; SPOTS.forEach(s => s.state = 0);
     await saveGame(true, []);                                     // вещи, брошенные на старом участке, остаются там; дом переезжает с Кирью
     BOOT.step(60); try { sessionStorage.setItem('tl_moving', '1') } catch (_) { }
-    LOG.add('move', `на участок №${GAME.pl.n} (${RAR[GAME.pl.r].name})`); await LOG.flush(); lsSet('tl_alive', ''); try { localStorage.removeItem('tl_alive') } catch (_) { }
+    LOG.add('move', `на участок №${GAME.pl.n} (${RAR[GAME.pl.r].name}, ${(PLOT_KINDS[GAME.pl.k] || PLOT_KINDS.t).name.toLowerCase()})`); await LOG.flush(); lsSet('tl_alive', ''); try { localStorage.removeItem('tl_alive') } catch (_) { }
     location.reload();
   }
   go.addEventListener('click', async () => {
@@ -195,7 +203,7 @@ function plotIcon(r) {
 }
 Object.assign(window.__dbg, { GAME, saveGame, digAll: () => { for (let k = 0; k < 600 && cur() < DIG; k++) digCell(d.indexOf(cur())) } });
 // для автопроверок (tests/): создать вещь, мешок, телефон, проверки переноски — игре это ничем не мешает
-Object.assign(window.__dbg, { LOOT_V, removeTrash, makeTrash, TYPES, CATS, PRICE, BAG, BC, bagOpen, bagClose, floorY, ACT, holdFreeAt, upFreeAt, trashOverlap, openPhone, closePhone, PH, SMS });
+Object.assign(window.__dbg, { LOOT_V, LOOTS, lootPick, removeTrash, makeTrash, TYPES, CATS, PRICE, BAG, BC, bagOpen, bagClose, floorY, ACT, holdFreeAt, upFreeAt, trashOverlap, openPhone, closePhone, PH, SMS });
 Object.defineProperty(window.__dbg, 'VCAM', { get: () => VCAM });   // живая ссылка: Object.assign скопировал бы только текущее значение
 
 /* ---------- заставка: убираем, когда мир собран — дом загружен, вещи перестали падать и катиться ----------
