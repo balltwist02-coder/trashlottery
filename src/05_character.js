@@ -134,7 +134,7 @@ function grabItem(t) {
   CH.swing = 0; haptic('medium'); toast('Взял: ' + TYPES[t.type].name.toLowerCase(), 0);
 }
 for (const k in TYPES) if (!CATS[TYPES[k].cat]) console.warn('У вещи без категории:', k);   // новая вещь — не забудь cat
-const PRICE = { tin: 1, coffee: 2, beer: 1, glass: 1, milk: 1, pipeHalf: 4, wormTin: 5, tireQuarter: 1, skeleton: 1, skull: 1, skelChest: 1, skelLegs: 1, beam: 1, brick: 1, radiator: 4, slipper: 1, boot: 2, coal: 2, gold: 12, rug: 1, cushion: 1, basin: 3, ticket: 5, cleaver: 3, fishbone: 1 };   // сколько монет даёт торговец за кусочек мусора
+const PRICE = { tin: 1, coffee: 2, beer: 1, glass: 1, milk: 1, pipeHalf: 4, wormTin: 5, tireQuarter: 1, skeleton: 1, skull: 1, skelChest: 1, skelLegs: 1, beam: 1, brick: 1, radiator: 4, slipper: 1, boot: 2, coal: 2, gold: 12, rug: 1, cushion: 1, basin: 3, ticket: 5, cleaver: 3, fishbone: 1, tv: 8, fridgeDoor: 5, fridge: 10, plankHalf: 1, chairArm: 2, chairBack: 2, potHalf: 1, seal: 15, trashBag: 2 };   // сколько монет даёт торговец за кусочек мусора
 function heldFree(x, y, z, sell) {                             // можно ли держать предмет в этой точке
   const inPit = x > PIT0 + .12 && x < PIT1 - .12 && z > PIT0 + .12 && z < PIT1 - .12;
   const inWin = sell && SHOP.revealed && x > WIN.x0 + .08 && x < WIN.x1 - .08 && z > BASKET.z - BASKET.r + .1 && z <= PIT0 + .06 && y > SHOP.floor + .12 && y < SHOP.ceil - .12;

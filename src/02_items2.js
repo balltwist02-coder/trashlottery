@@ -8,6 +8,9 @@ Object.assign(CATS, {
   iskop: 'Ископаемые',        // уголь, золото
   tekstil: 'Текстиль',        // ковры, подушки
   posuda: 'Утварь',           // тазы, тесаки
+  tehnika: 'Техника',         // телевизоры, холодильники
+  mebel: 'Мебель',            // кресла и их части
+  glina: 'Глина',             // горшки
 });
 const BOX = (x, y, z) => new THREE.BoxGeometry(x, y, z);
 const CBOX = (x, y, z) => new CANNON.Box(new CANNON.Vec3(x / 2, y / 2, z / 2));
@@ -108,12 +111,120 @@ Object.assign(TYPES, {
       part(g, BOX(.025, .03, .025), M(0x2a2a2a), .31, .072, .03);        // глазница
       for (const s of [-1, 1]) part(g, BOX(.12, .02, .03), b, -.29, .02, s * .04, s * .6) },   // хвост
     shapes: () => [[CBOX(.5, .05, .1), [0, .03, 0]], [CBOX(.15, .07, .12), [.3, .035, 0]], [CBOX(.12, .03, .14), [-.29, .02, 0]]] },
+  tv: { name: 'Плазменный телевизор', cat: 'tehnika', size: 2, mass: 4, foot: [2, 1],
+    build(g) { const fr = M(0x1b1c20), sc = M(0x2c3440), cr = M(0x8fa3b8), st = M(0x3a3c42);
+      part(g, BOX(.36, .03, .22), st, 0, .015, 0); part(g, BOX(.07, .12, .05), st, 0, .09, -.02);   // подставка
+      part(g, BOX(.92, .56, .07), fr, 0, .43, 0);                                                   // корпус
+      part(g, BOX(.84, .48, .01), sc, 0, .43, .036);                                                // экран
+      for (const [x, y, l, r] of [[-.1, .5, .3, .5], [.05, .4, .26, -.7], [-.2, .36, .18, .2]]) part(g, BOX(l, .012, .012), cr, x, y, .042, 0, 0, r);   // трещины
+      part(g, BOX(.05, .015, .012), M(0x5fe07a), .38, .17, .036) },                                 // лампочка
+    shapes: () => [[CBOX(.36, .03, .22), [0, .015, 0]], [CBOX(.08, .12, .06), [0, .09, -.02]], [CBOX(.92, .56, .07), [0, .43, 0]]] },
+  fridgeDoor: { name: 'Дверца холодильника', cat: 'tehnika', size: 2, mass: 4, foot: [2, 1],
+    build(g) { const w = M(0xe8e6dc), w2 = M(0xc9c6b8), in_ = M(0xd4dbe0), h = M(0x9aa3ab), r1 = M(RUST[0]);
+      part(g, BOX(1.1, .08, .56), w, 0, .04, 0);                                  // лежит плашмя, наружной стороной вверх
+      part(g, BOX(1.1, .03, .5), in_, 0, -.0, 0);                                 // уплотнитель и внутренняя сторона
+      part(g, BOX(.5, .035, .05), h, .1, .095, .2);                               // ручка
+      part(g, BOX(.012, .082, .56), w2, -.2, .04, 0);                             // стык морозилки
+      for (const [x, z] of [[-.45, -.2], [.4, .15]]) part(g, BOX(.07, .082, .05), r1, x, .041, z) },   // ржавые сколы
+    shapes: () => [[CBOX(1.1, .1, .56), [0, .045, 0]]] },
+  fridge: { name: 'Холодильник без дверцы', cat: 'tehnika', size: 4, mass: 14, foot: [2, 1], heavy: 'Не поднять — только тащить волоком', drag: true,
+    build(g) { const w = M(0xe8e6dc), w2 = M(0xbdb9aa), in_ = M(0xd4dbe0), sh = M(0xa9b4bc), dk = M(0x6d7479), r1 = M(RUST[0]);
+      const L = 1.16, W = .62, H = .6;                                            // лежит на спине, открытой стороной вверх
+      part(g, BOX(L, .05, W), w, 0, .025, 0);                                     // спинка (теперь — дно)
+      for (const z of [-1, 1]) part(g, BOX(L, H, .04), w, 0, H / 2, z * (W / 2 - .02));   // бока
+      for (const x of [-1, 1]) part(g, BOX(.05, H, W), w2, x * (L / 2 - .025), H / 2, 0);  // верх и низ
+      part(g, BOX(.04, H - .1, W - .08), w2, -.18, H / 2, 0);                     // перегородка морозилки
+      for (const x of [.05, .3]) part(g, BOX(.02, .02, W - .1), sh, x, .3, 0);    // полки-решётки
+      part(g, BOX(L - .12, .01, W - .09), in_, 0, .055, 0);
+      part(g, BOX(.2, .1, .3), dk, .42, .1, 0);                                   // ящик для овощей
+      for (const [x, z] of [[-.4, .31], [.3, -.31], [.5, .31]]) part(g, BOX(.1, .12, .01), r1, x, .2, z) },
+    shapes: () => { const L = 1.16, W = .62, H = .6; return [[CBOX(L, .05, W), [0, .025, 0]], [CBOX(L, H, .04), [0, H / 2, -(W / 2 - .02)]], [CBOX(L, H, .04), [0, H / 2, W / 2 - .02]],
+      [CBOX(.05, H, W), [-(L / 2 - .025), H / 2, 0]], [CBOX(.05, H, W), [L / 2 - .025, H / 2, 0]]] } },
+  plank: { name: 'Доска с дырками', cat: 'stroy', size: 2, mass: 1.4, foot: [2, 1], breaks: true, brokeMsg: 'Доска сломана пополам', chips: ['#9a6a3c', '#6f4a28', '#c9a27a'],
+    pieces: [['plankHalf', [-.23, 0, 0]], ['plankHalf', [.23, 0, 0], Math.PI]],
+    build(g) { for (const x of [-.23, .23]) { const h = new THREE.Group(); h.position.x = x; if (x > 0) h.rotation.y = Math.PI; g.add(h); plankHalfMesh(h) } },
+    shapes: () => [[CBOX(.92, .06, .22), [0, .03, 0]]] },
+  plankHalf: { name: 'Обломок доски', cat: 'stroy', size: 1, mass: .7,
+    build(g) { plankHalfMesh(g) },
+    shapes: () => [[CBOX(.46, .06, .22), [0, .03, 0]]] },
+  chairFrame: { name: 'Каркас двухместного кресла', cat: 'mebel', size: 4, mass: 5, foot: [2, 2], breaks: true, brokeMsg: 'Каркас разобран: два подлокотника и спинка', chips: ['#7a4e2c', '#5a3a20', '#a8784c'],
+    pieces: [['chairArm', [0, 0, -.5], 0, [0, 0, -1]], ['chairArm', [0, 0, .5], 0, [0, 0, 1]], ['chairBack', [-.33, 0, 0], 0, [-1, 0, 0]]],
+    build(g) { for (const z of [-.5, .5]) { const a = new THREE.Group(); a.position.z = z; g.add(a); chairArmMesh(a) } const b = new THREE.Group(); b.position.x = -.33; g.add(b); chairBackMesh(b) },
+    shapes: () => [...[-.5, .5].flatMap(z => CHAIR_ARM_SH().map(([s, o]) => [s, [o[0], o[1], o[2] + z]])), ...CHAIR_BACK_SH().map(([s, o]) => [s, [o[0] - .33, o[1], o[2]]])] },
+  chairArm: { name: 'Подлокотник кресла', cat: 'mebel', size: 2, mass: 1.6,
+    build(g) { chairArmMesh(g) }, shapes: () => CHAIR_ARM_SH() },
+  chairBack: { name: 'Спинка кресла', cat: 'mebel', size: 2, mass: 1.6,
+    build(g) { chairBackMesh(g) }, shapes: () => CHAIR_BACK_SH() },
+  pot: { name: 'Глиняный горшок', cat: 'glina', size: 1, mass: 2, breaks: true, brokeMsg: 'Горшок раскололся — внутри что-то есть!', chips: ['#b8643a', '#8e4a28', '#d98b5a'],
+    pieces: [['potHalf', [0, 0, 0], 0, [0, 0, -1]], ['potHalf', [0, 0, 0], Math.PI, [0, 0, 1]]], drops: ['seal'],
+    build(g) { for (const ry of [0, Math.PI]) { const h = new THREE.Group(); h.rotation.y = ry; g.add(h); potHalfMesh(h) } },
+    shapes: () => [[new CANNON.Cylinder(.17, .22, .44, 10), [0, .22, 0]]] },
+  potHalf: { name: 'Черепок горшка', cat: 'glina', size: 1, mass: .8,
+    build(g) { potHalfMesh(g) },
+    shapes: () => [[CBOX(.42, .44, .2), [0, .22, -.1]]] },
+  seal: { name: 'Каменная печать со звездой', cat: 'story', size: 1, mass: 3,
+    build(g) { const c = M(0x8a6a4a), c2 = M(0x6b5038), pat = M(0x5e8a6e), dk = M(0x3a2a1c);
+      part(g, new THREE.CylinderGeometry(.26, .27, .13, 16), c, 0, .065, 0);
+      part(g, new THREE.CylinderGeometry(.22, .22, .008, 16), c2, 0, .133, 0);                       // поле печати
+      for (let k = 0; k < 5; k++) { const a = k / 5 * TAU; part(g, BOX(.032, .008, .19), dk, Math.sin(a) * .07, .14, Math.cos(a) * .07, a) }   // звезда
+      part(g, new THREE.TorusGeometry(.235, .012, 4, 16), dk, 0, .137, 0, 0, Math.PI / 2);               // ободок
+      for (const [x, z, w] of [[.16, -.09, .08], [-.17, .11, .07], [.03, .2, .06]]) part(g, BOX(w, .134, w), pat, x, .066, z) },   // патина
+    shapes: () => [[new CANNON.Cylinder(.26, .27, .13, 12), [0, .065, 0]]] },
+  trashBag: { name: 'Синий мусорный пакет', cat: 'bytovoy', size: 2, mass: 1.5, breaks: true, brokeMsg: 'Пакет порвался — из него посыпался мусор', chips: ['#2d55a8', '#1a1a22', '#4a74c8'],
+    pieces: [], drops: () => bagDrops(3),
+    build(g) { const b = M(0x2d55a8), b2 = M(0x24478e), b3 = M(0x3a66bd), k = M(0x1a1a22);   // набитый мешок: круглый, осевший книзу, с горловиной и узлом
+      const ball = (r, c, x, y, z, sx, sy, sz) => { const m = part(g, new THREE.IcosahedronGeometry(r, 1), c, x, y, z); m.scale.set(sx, sy, sz) };
+      ball(.29, b, 0, .24, 0, 1, .82, .92);                               // основной ком
+      ball(.2, b3, -.12, .2, .1, 1, .9, 1); ball(.19, b2, .14, .19, -.1, 1, .95, 1);   // выпирающее содержимое
+      ball(.15, k, -.21, .2, -.03, .45, .9, 1.1); ball(.15, k, .2, .17, .07, .45, .85, 1.1); ball(.13, k, .02, .15, -.21, 1.1, .85, .45);   // почерневшие бока — пятнами по плёнке
+      part(g, new THREE.CylinderGeometry(.05, .13, .14, 7), b2, 0, .45, 0);   // горловина собрана
+      part(g, new THREE.IcosahedronGeometry(.05, 0), b, 0, .53, 0);
+      part(g, BOX(.05, .11, .04), b, .04, .58, 0, 0, 0, .6); part(g, BOX(.05, .1, .04), b, -.04, .58, 0, 0, 0, -.6) },   // ушки узла
+    shapes: () => [[CBOX(.56, .44, .5), [0, .22, 0]], [CBOX(.14, .16, .14), [0, .5, 0]]] },
 });
+function plankHalfMesh(g) {                                    // половина доски: торец со сломом наружу, дырки от гвоздей и сучков
+  const w = M(0x8e6236), d = M(0x5a3d20), hole = M(0x1e1611), nail = M(0x9aa3ab);
+  part(g, BOX(.46, .06, .22), w, 0, .03, 0);
+  for (const z of [-.07, .02, .08]) part(g, BOX(.4, .004, .008), d, -.01, .061, z);   // волокна
+  for (const [x, z, r] of [[-.12, -.04, .045], [.08, .05, .035], [.15, -.06, .025]]) part(g, new THREE.CylinderGeometry(r, r, .062, 6), hole, x, .03, z);   // дырки
+  part(g, BOX(.012, .05, .012), nail, -.03, .085, .07);              // торчащий гвоздь
+  for (const [z, l] of [[-.08, .05], [0, .03], [.07, .06]]) part(g, BOX(l, .06, .06), w, .23 + l / 2 - .02, .03, z);   // рваный край слома
+}
+function chairArmMesh(g) {                                     // боковина кресла: подлокотник, две ножки и царга — лежит в плоскости X–Y
+  const w = M(0x7a4e2c), w2 = M(0x5a3a20);
+  part(g, BOX(.66, .06, .09), w, 0, .5, 0);                          // подлокотник
+  for (const x of [-.28, .28]) part(g, BOX(.07, .47, .07), w2, x, .235, 0);   // ножки
+  part(g, BOX(.5, .06, .05), w2, 0, .16, 0);                         // царга
+  part(g, BOX(.07, .04, .1), w, .3, .53, 0);                         // закруглённый край
+}
+const CHAIR_ARM_SH = () => [[CBOX(.66, .06, .09), [0, .5, 0]], [CBOX(.07, .47, .07), [-.28, .235, 0]], [CBOX(.07, .47, .07), [.28, .235, 0]], [CBOX(.5, .06, .05), [0, .16, 0]]];
+function chairBackMesh(g) {                                    // спинка двухместного кресла: три стойки и три длинные перекладины — в плоскости Z–Y
+  const w = M(0x7a4e2c), w2 = M(0x5a3a20);
+  for (const z of [-.47, 0, .47]) part(g, BOX(.07, .78, .07), w2, 0, .39, z);
+  for (const y of [.3, .52, .74]) part(g, BOX(.05, .07, .98), w, 0, y, 0);
+}
+const CHAIR_BACK_SH = () => [[CBOX(.07, .78, .07), [0, .39, -.47]], [CBOX(.07, .78, .07), [0, .39, .47]], [CBOX(.07, .78, .07), [0, .39, 0]], [CBOX(.05, .5, .98), [0, .52, 0]]];
+function potHalfMesh(g) {                                      // половина горшка (сторона −z): стенки из граней, срез закрыт тёмной глиной
+  const c = M(0xb8643a), c2 = M(0x8e4a28), c3 = M(0xd98b5a), N = 7;
+  for (let k = 0; k <= N; k++) { const a = Math.PI / 2 + k / N * Math.PI, prof = [[.04, .16, .08], [.13, .21, .1], [.23, .22, .1], [.32, .17, .08], [.39, .11, .06], [.43, .14, .03]];   // пузатый, с горлышком и отогнутым краем   // [высота, радиус, высота слоя]
+    for (const [y, r, h] of prof) part(g, BOX(2 * r * Math.sin(Math.PI / (2 * N)) + .015, h, .03), y > .35 ? c3 : c, Math.sin(a) * r, y, Math.cos(a) * r, a) }
+  part(g, new THREE.CylinderGeometry(.16, .16, .03, 12, 1, false, Math.PI / 2, Math.PI), c2, 0, .015, 0);   // дно
+  part(g, BOX(.4, .4, .012), c2, 0, .22, -.005);                     // срез
+  part(g, BOX(.05, .05, .006), M(0x3a2a1c), .08, .3, -.24);          // узор
+}
+function bagDrops(n) {                                         // что выпадает из пакета: случайный однoблочный мусор из последней таблицы находок (может повторяться)
+  const P = (LOOTS[LOOT_V] || LOOTS[1]).items.filter(([t, r]) => r === 'earn' && TYPES[t].size === 1 && !TYPES[t].breaks), sum = P.reduce((a, e) => a + e[2], 0), out = [];
+  for (let k = 0; k < n; k++) { let q = Math.random() * sum; for (const e of P) if ((q -= e[2]) < 0) { out.push(e[0]); break } }
+  return out;
+}
 /* укрупнить вещь целиком (модель и физику) — когда в игре она оказалась мелковата. Физика — только из коробок (CBOX) */
 function grow(type, k) {
   const T = TYPES[type], b = T.build, sh = T.shapes;
   T.build = g => { const s = new THREE.Group(); s.scale.setScalar(k); g.add(s); b(s) };
   T.shapes = () => sh().map(([s, o, q]) => [CBOX(s.halfExtents.x * 2 * k, s.halfExtents.y * 2 * k, s.halfExtents.z * 2 * k), o.map(v => v * k), q]);
+  if (T.pieces) T.pieces = T.pieces.map(([t, o, ...r]) => [t, o.map(v => v * k), ...r]);   // части при разломе — на свои места в крупной вещи
 }
 grow('cushion', 1.3);                                          // 55 см и толще
 grow('cleaver', 1.45);                                         // лезвие ~38 см
+for (const t of ['chairFrame', 'chairArm', 'chairBack']) grow(t, 1.5);   // двухместное кресло: ~1×1,6 м, доски шире и толще
+for (const t of ['fridge', 'fridgeDoor', 'plank', 'plankHalf']) grow(t, 1.35);   // холодильник ~1,6 м в длину, дверца под него; доска ~1,25 м, толще и шире

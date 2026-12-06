@@ -255,13 +255,14 @@ const SCEN = {
   },
   async items2({ p }, ok) {
     // новые вещи: в ряд на дне ямы рядом с Кирью — для глаза (скриншот), и проверка, что падают, ложатся и покупаются торговцем
+    const D_NOPRICE = ['plank', 'chairFrame', 'pot'];
     const NEW = ['beam', 'brick', 'radiator', 'slipper', 'boot', 'coal', 'gold', 'rug', 'cushion', 'basin', 'ticket', 'cleaver', 'fishbone'];
     await p.evaluate(N => { const D = window.__dbg; T.put(2.5, 2.5); D.CH.yaw = Math.PI * .75; D.CH.face.set(Math.sin(D.CH.yaw), 0, Math.cos(D.CH.yaw));
       N.forEach((k, i) => T.spawn(k, 2.7 + (i % 5) * .65, .5, 2.9 + (i / 5 | 0) * .75, .4)) }, NEW);
     await p.waitForTimeout(3500);
     const r = await p.evaluate(N => { const D = window.__dbg; return N.map(k => { const t = D.trash.find(t => t.type === k && t.active && t.layer === 0);
       return { k, cat: !!D.CATS[D.TYPES[k].cat], price: D.PRICE[k] > 0, y: t ? +t.body.position.y.toFixed(2) : null, sleep: t ? t.body.sleepState === 2 : false } }) }, NEW);
-    ok(r.every(x => x.cat && x.price), 'у новых вещей есть категория и цена', JSON.stringify(r.filter(x => !x.cat || !x.price)));
+    ok(r.every(x => x.cat && (x.price || D_NOPRICE.includes(x.k))), 'у новых вещей есть категория и цена (кроме того, что сначала надо разломать)', JSON.stringify(r.filter(x => !x.cat || !x.price)));
     ok(r.every(x => x.y !== null && x.y > -.05 && x.y < .5), 'новые вещи упали и лежат на земле', JSON.stringify(r.map(x => x.k + ':' + x.y)));
     await p.screenshot({ path: path.join(OUT, 'items2.png') });
     await p.evaluate(() => { const c = window.__dbg.cam; c.zoom *= 2.6; c.updateProjectionMatrix() }); await p.waitForTimeout(400);
@@ -272,6 +273,30 @@ const SCEN = {
       const c = T.spawn('tin', b.position.x, b.position.y + .5, b.position.z); await new Promise(r => setTimeout(r, 2500));
       return { d: Math.hypot(c.body.position.x - b.position.x, c.body.position.z - b.position.z), dy: c.body.position.y - b.position.y } });
     ok(inb.d < .25 && inb.dy > -.15, 'банка, брошенная в таз, лежит внутри', JSON.stringify(inb));
+    // третья партия — крупные вещи, отдельно (прошлые убираем)
+    const BIG = [['tv', 2.9, 3.0], ['fridgeDoor', 5.3, 3.3], ['fridge', 5.3, 5.2], ['plank', 3.0, 4.0], ['chairFrame', 3.6, 5.2], ['pot', 2.7, 5.4], ['seal', 4.6, 3.0], ['trashBag', 4.2, 4.0]];
+    await p.evaluate(B => { const D = window.__dbg; for (const t of D.trash.filter(t => t.active && t.layer === 0 && !t.held)) D.removeTrash(t);
+      B.forEach(([k, x, z]) => T.spawn(k, x, .6, z, .3)) }, BIG);
+    await p.waitForTimeout(3500);
+    const r3 = await p.evaluate(B => { const D = window.__dbg; return B.map(([k]) => { const t = D.trash.find(t => t.type === k && t.active);
+      return { k, cat: !!D.CATS[D.TYPES[k].cat], price: D.PRICE[k] > 0 || !!D.TYPES[k].breaks, y: t ? +t.body.position.y.toFixed(2) : null } }) }, BIG);
+    ok(r3.every(x => x.cat && x.price), 'третья партия: категория и цена (или ломается на части с ценой)', JSON.stringify(r3.filter(x => !x.cat || !x.price)));
+    ok(r3.every(x => x.y !== null && x.y > -.05 && x.y < .8), 'третья партия упала и лежит на земле', JSON.stringify(r3.map(x => x.k + ':' + x.y)));
+    await p.screenshot({ path: path.join(OUT, 'items3.png') });
+    await p.evaluate(() => { const c = window.__dbg.cam; c.zoom *= 1.8; c.updateProjectionMatrix() }); await p.waitForTimeout(400);
+    await p.screenshot({ path: path.join(OUT, 'items3_zoom.png') });
+    await p.evaluate(() => { const c = window.__dbg.cam; c.zoom /= 1.8; c.updateProjectionMatrix() });
+    // ломаем: горшок — две половины и печать, пакет — три вещи, каркас — два подлокотника и спинка, доска — две половины
+    const br = await p.evaluate(() => { const D = window.__dbg, out = {};
+      for (const k of ['pot', 'trashBag', 'chairFrame', 'plank']) { const t = D.trash.find(t => t.type === k && t.active), n0 = D.trash.length; D.breakTrash(t); out[k] = D.trash.slice(n0 - 1).map(t => t.type).sort().join() }
+      return out });
+    ok(br.pot === 'potHalf,potHalf,seal', 'горшок: две половины и печать внутри', br.pot);
+    ok(br.trashBag.split(',').length === 3, 'пакет: три вещи внутри', br.trashBag);
+    ok(br.chairFrame === 'chairArm,chairArm,chairBack', 'каркас: два подлокотника и спинка', br.chairFrame);
+    ok(br.plank === 'plankHalf,plankHalf', 'доска: две половины', br.plank);
+    // холодильник не поднять — только волоком
+    const fr = await p.evaluate(() => { const D = window.__dbg, t = D.trash.find(t => t.type === 'fridge' && t.active); D.setTool('glove'); D.grabItem(t); const r = !!D.CH.drag; D.act(); return r });
+    ok(fr, 'холодильник хватают волоком');
   },
   async phone({ p }, ok) {
     await p.evaluate(() => window.__dbg.openPhone()); const on = await until(p, () => window.__dbg.PH.on && window.__dbg.PH.k > .9, 6000);
