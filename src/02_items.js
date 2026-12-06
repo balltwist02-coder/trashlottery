@@ -310,6 +310,12 @@ const LOOTS = {
       ['beam', 'earn', 9, 1], ['brick', 'earn', 11, 1], ['slipper', 'earn', 7, 1], ['boot', 'earn', 6, 2], ['radiator', 'earn', 5, 3], ['coal', 'earn', 7, 6], ['gold', 'earn', 2, 10]],
     once: [['tire', 5, 9], ['skeleton', 9, 9]],
   },
+  3: { // + обрезок ковра, подушка, таз, золотой билет, тесак, скелет рыбы
+    items: [['coffee', 'earn', 26, 1], ['tin', 'earn', 20, 1], ['beer', 'earn', 12, 1], ['glass', 'earn', 10, 1], ['milk', 'earn', 10, 1], ['pipe', 'earn', 22, 1],
+      ['beam', 'earn', 9, 1], ['brick', 'earn', 11, 1], ['slipper', 'earn', 7, 1], ['boot', 'earn', 6, 2], ['radiator', 'earn', 5, 3], ['coal', 'earn', 7, 6], ['gold', 'earn', 2, 10],
+      ['rug', 'earn', 7, 1], ['cushion', 'earn', 6, 1], ['basin', 'earn', 4, 2], ['ticket', 'earn', 2, 4], ['cleaver', 'earn', 4, 3], ['fishbone', 'earn', 5, 2]],
+    once: [['tire', 5, 9], ['skeleton', 9, 9]],
+  },
 };
 /* где предмет лежит в земле: foot — сколько клеток занимает ([2,2] — квадрат, [2,1] — вдоль или поперёк), align — ровно по клетке */
 function placeBuried(type, z) {

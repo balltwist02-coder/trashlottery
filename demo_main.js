@@ -15,7 +15,7 @@ const RAR = {
   b: { name: 'Синий', col: '#4a90ff', layers: 27, trash: .7, tier: 1 },       // так что новой редкости достаточно дать уровень
   p: { name: 'Фиолетовый', col: '#b65cff', layers: 35, trash: .8, tier: 2 },
 };
-const GAME_V = 1, LOOT_V = 2;                  // LOOT_V — последняя версия таблицы находок (02_items.js): новые участки собираются по ней
+const GAME_V = 1, LOOT_V = 3;                  // LOOT_V — последняя версия таблицы находок (02_items.js): новые участки собираются по ней
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
 const GCLOUD = (() => { const w = window.Telegram && window.Telegram.WebApp; return w && w.initData && w.CloudStorage && w.isVersionAtLeast && w.isVersionAtLeast('6.9') ? w.CloudStorage : null })();
 const gGet = keys => new Promise(res => {
@@ -742,6 +742,12 @@ const LOOTS = {
       ['beam', 'earn', 9, 1], ['brick', 'earn', 11, 1], ['slipper', 'earn', 7, 1], ['boot', 'earn', 6, 2], ['radiator', 'earn', 5, 3], ['coal', 'earn', 7, 6], ['gold', 'earn', 2, 10]],
     once: [['tire', 5, 9], ['skeleton', 9, 9]],
   },
+  3: { // + обрезок ковра, подушка, таз, золотой билет, тесак, скелет рыбы
+    items: [['coffee', 'earn', 26, 1], ['tin', 'earn', 20, 1], ['beer', 'earn', 12, 1], ['glass', 'earn', 10, 1], ['milk', 'earn', 10, 1], ['pipe', 'earn', 22, 1],
+      ['beam', 'earn', 9, 1], ['brick', 'earn', 11, 1], ['slipper', 'earn', 7, 1], ['boot', 'earn', 6, 2], ['radiator', 'earn', 5, 3], ['coal', 'earn', 7, 6], ['gold', 'earn', 2, 10],
+      ['rug', 'earn', 7, 1], ['cushion', 'earn', 6, 1], ['basin', 'earn', 4, 2], ['ticket', 'earn', 2, 4], ['cleaver', 'earn', 4, 3], ['fishbone', 'earn', 5, 2]],
+    once: [['tire', 5, 9], ['skeleton', 9, 9]],
+  },
 };
 /* где предмет лежит в земле: foot — сколько клеток занимает ([2,2] — квадрат, [2,1] — вдоль или поперёк), align — ровно по клетке */
 function placeBuried(type, z) {
@@ -815,6 +821,8 @@ Object.assign(CATS, {
   stroy: 'Стройматериалы',    // доски, бруски, кирпичи
   odezhda: 'Одежда и обувь',  // тапки, сапоги
   iskop: 'Ископаемые',        // уголь, золото
+  tekstil: 'Текстиль',        // ковры, подушки
+  posuda: 'Утварь',           // тазы, тесаки
 });
 const BOX = (x, y, z) => new THREE.BoxGeometry(x, y, z);
 const CBOX = (x, y, z) => new CANNON.Box(new CANNON.Vec3(x / 2, y / 2, z / 2));
@@ -865,7 +873,65 @@ Object.assign(TYPES, {
   gold: { name: 'Кусок золота', cat: 'iskop', size: 1, mass: 1.5,
     build(g) { lumpMesh(g, [0xe9b93a, 0xffd85a, 0xc8961f, 0xf5c94a], 7, .22, 7) },
     shapes: () => [[CBOX(.22, .17, .22), [0, .085, 0]]] },
+  rug: { name: 'Обрезок ковра', cat: 'tekstil', size: 1, mass: .6,
+    build(g) { const o = M(0xd9792b), o2 = M(0x9c4a1c), dirt = M(0x5c4630), e = M(0xc9b48a);
+      part(g, BOX(.5, .045, .5), o, 0, .0225, 0);
+      for (const z of [-.15, 0, .15]) part(g, BOX(.502, .047, .05), o2, 0, .0235, z);   // полосы
+      for (const x of [-.251, .251]) part(g, BOX(.012, .03, .48), e, x, .02, 0);         // бахрома по краям
+      for (const [x, z, w] of [[-.12, .08, .14], [.1, -.13, .1], [.16, .14, .07]]) part(g, BOX(w, .048, w * .8), dirt, x, .0245, z) },   // грязь
+    shapes: () => [[CBOX(.5, .05, .5), [0, .025, 0]]] },
+  cushion: { name: 'Подушка от кресла', cat: 'tekstil', size: 1, mass: .4,
+    build(g) { const c = M(0x2fb5a8), c2 = M(0x1f8077), dirt = M(0x5a6b5e);
+      part(g, BOX(.42, .11, .42), c, 0, .055, 0);
+      part(g, BOX(.44, .02, .44), c2, 0, .055, 0);                       // кант по шву
+      part(g, BOX(.05, .012, .05), c2, 0, .115, 0);                      // пуговица
+      part(g, BOX(.14, .112, .1), dirt, .11, .056, -.12) },              // пятно
+    shapes: () => [[CBOX(.42, .11, .42), [0, .055, 0]]] },
+  basin: { name: 'Железный таз', cat: 'posuda', size: 1, mass: 2,
+    build(g) { const m = M(0x8d969e), m2 = M(0x6d757c), r1 = M(RUST[0]), r2 = M(RUST[1]), N = 12, R = .31, H = .2;
+      part(g, new THREE.CylinderGeometry(R * .82, R * .82, .03, N), m2, 0, .015, 0);   // дно
+      for (let k = 0; k < N; k++) { const a = k / N * TAU, rust = k % 4 === 1 || k === 6;
+        part(g, BOX(2 * R * Math.sin(Math.PI / N) + .01, H, .025), rust ? (k % 2 ? r1 : r2) : m, Math.sin(a) * R * .91, H / 2 + .01, Math.cos(a) * R * .91, a, -.18) }   // стенки — чуть наружу
+      part(g, new THREE.TorusGeometry(R * .98, .018, 4, N), m2, 0, H + .01, 0, 0, Math.PI / 2) },   // загнутый край
+    shapes: () => { const N = 10, R = .3, H = .2, out = [[new CANNON.Cylinder(.26, .26, .03, 10), [0, .015, 0]]];   // дно и стенки отдельно — внутрь можно класть вещи
+      for (let k = 0; k < N; k++) { const a = k / N * TAU; out.push([CBOX(2 * R * Math.sin(Math.PI / N) + .02, H, .03), [Math.sin(a) * R, H / 2 + .01, Math.cos(a) * R], new CANNON.Quaternion().setFromEuler(0, a, 0)]) }
+      return out } },
+  ticket: { name: 'Золотой лотерейный билет', cat: 'bytovoy', size: 1, mass: .2,
+    build(g) { const gd = M(0xe8c04a), gd2 = M(0xb8892a), dk = M(0x5a3d12), wh = M(0xfff3c4);
+      part(g, BOX(.36, .03, .21), gd, 0, .015, 0);
+      for (const z of [-.1, .1]) part(g, BOX(.36, .032, .012), gd2, 0, .016, z);         // рамка
+      for (const x of [-.175, .175]) part(g, BOX(.012, .032, .21), gd2, x, .016, 0);
+      part(g, BOX(.1, .033, .1), wh, -.1, .016, 0);                       // защитный слой — не стёрт
+      for (const [z, w] of [[-.05, .14], [-.01, .11], [.03, .16]]) part(g, BOX(w, .034, .014), dk, .07, .017, z);   // надписи
+      part(g, new THREE.CylinderGeometry(.03, .03, .035, 5), dk, -.1, .018, 0) },   // звезда-печать
+    shapes: () => [[CBOX(.36, .03, .21), [0, .015, 0]]] },
+  cleaver: { name: 'Тесак мясника', cat: 'posuda', size: 1, mass: .9,
+    build(g) { const st = M(0xb8bec6), st2 = M(0x8f969e), r1 = M(RUST[0]), wd = M(0x4a2e1c), riv = M(0xd9d9d9);
+      part(g, BOX(.26, .03, .17), st, -.06, .015, 0);                    // лезвие лежит плашмя
+      part(g, BOX(.26, .032, .02), st2, -.06, .016, .085);               // кромка
+      part(g, BOX(.06, .033, .05), r1, -.13, .016, -.03); part(g, BOX(.04, .033, .04), r1, .0, .016, .04);   // ржавчина
+      part(g, BOX(.035, .034, .035), M(0x222222), -.16, .017, -.055);    // дырка у обуха
+      part(g, BOX(.16, .045, .045), wd, .14, .0225, -.03);               // рукоять
+      for (const x of [.1, .18]) part(g, BOX(.015, .047, .015), riv, x, .0235, -.03) },
+    shapes: () => [[CBOX(.26, .03, .17), [-.06, .015, 0]], [CBOX(.16, .045, .045), [.14, .0225, -.03]]] },
+  fishbone: { name: 'Скелет большой рыбы', cat: 'bones', size: 1, mass: .4,
+    build(g) { const b = M(0xe9e0c6), b2 = M(0xc4b692);
+      part(g, BOX(.5, .03, .03), b, 0, .03, 0);                          // хребет
+      for (let k = 0; k < 7; k++) { const x = -.15 + k * .055, l = .16 - Math.abs(k - 3) * .015;
+        for (const s of [-1, 1]) part(g, BOX(.015, .02, l), b2, x, .025, s * (l / 2 + .01), s * .35) }   // рёбра
+      part(g, BOX(.13, .07, .12), b, .29, .035, 0); part(g, BOX(.05, .04, .08), b2, .37, .025, 0);   // голова
+      part(g, BOX(.025, .03, .025), M(0x2a2a2a), .31, .072, .03);        // глазница
+      for (const s of [-1, 1]) part(g, BOX(.12, .02, .03), b, -.29, .02, s * .04, s * .6) },   // хвост
+    shapes: () => [[CBOX(.5, .05, .1), [0, .03, 0]], [CBOX(.15, .07, .12), [.3, .035, 0]], [CBOX(.12, .03, .14), [-.29, .02, 0]]] },
 });
+/* укрупнить вещь целиком (модель и физику) — когда в игре она оказалась мелковата. Физика — только из коробок (CBOX) */
+function grow(type, k) {
+  const T = TYPES[type], b = T.build, sh = T.shapes;
+  T.build = g => { const s = new THREE.Group(); s.scale.setScalar(k); g.add(s); b(s) };
+  T.shapes = () => sh().map(([s, o, q]) => [CBOX(s.halfExtents.x * 2 * k, s.halfExtents.y * 2 * k, s.halfExtents.z * 2 * k), o.map(v => v * k), q]);
+}
+grow('cushion', 1.3);                                          // 55 см и толще
+grow('cleaver', 1.45);                                         // лезвие ~38 см
 /* ---------- освещение по блокам (как в Minecraft) ----------
    в каждой клетке мира хранится уровень света 0..15. Небо светит сверху и слабеет с глубиной — ниже SKY_D слоёв полный мрак.
    фонарь — источник 15, свет теряет LA за клетку воздуха, а в толщу земли уходит с потерей LS за блок.
@@ -1319,7 +1385,7 @@ function grabItem(t) {
   CH.swing = 0; haptic('medium'); toast('Взял: ' + TYPES[t.type].name.toLowerCase(), 0);
 }
 for (const k in TYPES) if (!CATS[TYPES[k].cat]) console.warn('У вещи без категории:', k);   // новая вещь — не забудь cat
-const PRICE = { tin: 1, coffee: 2, beer: 1, glass: 1, milk: 1, pipeHalf: 4, wormTin: 5, tireQuarter: 1, skeleton: 1, skull: 1, skelChest: 1, skelLegs: 1, beam: 1, brick: 1, radiator: 4, slipper: 1, boot: 2, coal: 2, gold: 12 };   // сколько монет даёт торговец за кусочек мусора
+const PRICE = { tin: 1, coffee: 2, beer: 1, glass: 1, milk: 1, pipeHalf: 4, wormTin: 5, tireQuarter: 1, skeleton: 1, skull: 1, skelChest: 1, skelLegs: 1, beam: 1, brick: 1, radiator: 4, slipper: 1, boot: 2, coal: 2, gold: 12, rug: 1, cushion: 1, basin: 3, ticket: 5, cleaver: 3, fishbone: 1 };   // сколько монет даёт торговец за кусочек мусора
 function heldFree(x, y, z, sell) {                             // можно ли держать предмет в этой точке
   const inPit = x > PIT0 + .12 && x < PIT1 - .12 && z > PIT0 + .12 && z < PIT1 - .12;
   const inWin = sell && SHOP.revealed && x > WIN.x0 + .08 && x < WIN.x1 - .08 && z > BASKET.z - BASKET.r + .1 && z <= PIT0 + .06 && y > SHOP.floor + .12 && y < SHOP.ceil - .12;
@@ -3809,7 +3875,7 @@ function plotIcon(r) {
 }
 Object.assign(window.__dbg, { GAME, saveGame, digAll: () => { for (let k = 0; k < 600 && cur() < DIG; k++) digCell(d.indexOf(cur())) } });
 // для автопроверок (tests/): создать вещь, мешок, телефон, проверки переноски — игре это ничем не мешает
-Object.assign(window.__dbg, { makeTrash, TYPES, CATS, PRICE, BAG, BC, bagOpen, bagClose, floorY, ACT, holdFreeAt, upFreeAt, trashOverlap, openPhone, closePhone, PH, SMS });
+Object.assign(window.__dbg, { LOOT_V, makeTrash, TYPES, CATS, PRICE, BAG, BC, bagOpen, bagClose, floorY, ACT, holdFreeAt, upFreeAt, trashOverlap, openPhone, closePhone, PH, SMS });
 Object.defineProperty(window.__dbg, 'VCAM', { get: () => VCAM });   // живая ссылка: Object.assign скопировал бы только текущее значение
 
 /* ---------- заставка: убираем, когда мир собран — дом загружен, вещи перестали падать и катиться ----------

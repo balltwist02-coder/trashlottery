@@ -237,8 +237,8 @@ const SCEN = {
   },
   async loot({ p }, ok) {
     const g = await p.evaluate(() => { const D = window.__dbg, pl = D.GAME.pl, types = D.trash.filter(t => t.layer > 0).map(t => t.type);
-      return { lv: pl.lv, k: pl.k, n: types.length, tire: types.includes('tire'), skel: types.includes('skeleton'), sig: types.join() } });
-    ok(g.lv === 2 && g.k === 't' && g.n > 10 && g.tire && g.skel, 'новый участок собран по последней таблице находок: мусор, шина, скелет', JSON.stringify({ lv: g.lv, k: g.k, n: g.n }));
+      return { lv: pl.lv, LV: D.LOOT_V, k: pl.k, n: types.length, tire: types.includes('tire'), skel: types.includes('skeleton'), sig: types.join() } });
+    ok(g.lv === g.LV && g.k === 't' && g.n > 10 && g.tire && g.skel, 'новый участок собран по последней таблице находок: мусор, шина, скелет', JSON.stringify({ lv: g.lv, k: g.k, n: g.n }));
     await p.evaluate(() => window.__dbg.saveGame(true)); await reload(p);
     const g2 = await p.evaluate(() => window.__dbg.trash.filter(t => t.layer > 0).map(t => t.type).join());
     ok(g2 === g.sig, 'после перезапуска в земле то же самое');
@@ -255,9 +255,9 @@ const SCEN = {
   },
   async items2({ p }, ok) {
     // новые вещи: в ряд на дне ямы рядом с Кирью — для глаза (скриншот), и проверка, что падают, ложатся и покупаются торговцем
-    const NEW = ['beam', 'brick', 'radiator', 'slipper', 'boot', 'coal', 'gold'];
+    const NEW = ['beam', 'brick', 'radiator', 'slipper', 'boot', 'coal', 'gold', 'rug', 'cushion', 'basin', 'ticket', 'cleaver', 'fishbone'];
     await p.evaluate(N => { const D = window.__dbg; T.put(2.5, 2.5); D.CH.yaw = Math.PI * .75; D.CH.face.set(Math.sin(D.CH.yaw), 0, Math.cos(D.CH.yaw));
-      N.forEach((k, i) => T.spawn(k, 2.9 + (i % 4) * .6, .5, 3.1 + (i / 4 | 0) * .8, .4)) }, NEW);
+      N.forEach((k, i) => T.spawn(k, 2.7 + (i % 5) * .65, .5, 2.9 + (i / 5 | 0) * .75, .4)) }, NEW);
     await p.waitForTimeout(3500);
     const r = await p.evaluate(N => { const D = window.__dbg; return N.map(k => { const t = D.trash.find(t => t.type === k && t.active && t.layer === 0);
       return { k, cat: !!D.CATS[D.TYPES[k].cat], price: D.PRICE[k] > 0, y: t ? +t.body.position.y.toFixed(2) : null, sleep: t ? t.body.sleepState === 2 : false } }) }, NEW);
@@ -267,6 +267,11 @@ const SCEN = {
     await p.evaluate(() => { const c = window.__dbg.cam; c.zoom *= 2.6; c.updateProjectionMatrix() }); await p.waitForTimeout(400);
     await p.screenshot({ path: path.join(OUT, 'items2_zoom.png') });
     await p.evaluate(() => { const c = window.__dbg.cam; c.zoom /= 2.6; c.updateProjectionMatrix() });
+    // в таз можно класть вещи: банка, упавшая в таз, остаётся внутри
+    const inb = await p.evaluate(async () => { const D = window.__dbg, b = D.trash.find(t => t.type === 'basin' && t.active).body;
+      const c = T.spawn('tin', b.position.x, b.position.y + .5, b.position.z); await new Promise(r => setTimeout(r, 2500));
+      return { d: Math.hypot(c.body.position.x - b.position.x, c.body.position.z - b.position.z), dy: c.body.position.y - b.position.y } });
+    ok(inb.d < .25 && inb.dy > -.15, 'банка, брошенная в таз, лежит внутри', JSON.stringify(inb));
   },
   async phone({ p }, ok) {
     await p.evaluate(() => window.__dbg.openPhone()); const on = await until(p, () => window.__dbg.PH.on && window.__dbg.PH.k > .9, 6000);

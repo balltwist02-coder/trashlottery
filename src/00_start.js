@@ -15,7 +15,7 @@ const RAR = {
   b: { name: 'Синий', col: '#4a90ff', layers: 27, trash: .7, tier: 1 },       // так что новой редкости достаточно дать уровень
   p: { name: 'Фиолетовый', col: '#b65cff', layers: 35, trash: .8, tier: 2 },
 };
-const GAME_V = 1, LOOT_V = 2;                  // LOOT_V — последняя версия таблицы находок (02_items.js): новые участки собираются по ней
+const GAME_V = 1, LOOT_V = 3;                  // LOOT_V — последняя версия таблицы находок (02_items.js): новые участки собираются по ней
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
 const GCLOUD = (() => { const w = window.Telegram && window.Telegram.WebApp; return w && w.initData && w.CloudStorage && w.isVersionAtLeast && w.isVersionAtLeast('6.9') ? w.CloudStorage : null })();
 const gGet = keys => new Promise(res => {
