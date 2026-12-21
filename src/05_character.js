@@ -42,6 +42,8 @@ function drawOutlines() {
   trash.forEach((t, k) => { if (!t.idMat) t.idMat = new THREE.MeshBasicMaterial();
     t.idMat.color.setRGB((k % 250 + 1) / 255, 0, 0);
     t.g.traverse(o => { if (o.isMesh) { saved.push([o, o.material]); o.material = t.idMat } }) });
+  { let k = trash.length; for (const p of PANELS.values()) { if (!p.idMat) p.idMat = new THREE.MeshBasicMaterial(); p.idMat.color.setRGB((k++ % 250 + 1) / 255, 0, 0);   // висящие панели — одним цветом, как вещи:
+    p.g.traverse(o => { if (o.isMesh) { saved.push([o, o.material]); o.material = p.idMat } }) } }                                                 // иначе обводка рисует каждую доску
   chG.traverse(o => { if (o.isMesh) { saved.push([o, o.material]); o.material = CH_ID } });
   const shV = shadow.visible; shadow.visible = false; for (const p of parts) p.m.visible = false;
   const dm = [DECO.moss, DECO.lich, WORM.mesh]; for (const m of dm) m.visible = false;   // мох, лишайник и черви обводки не получают
@@ -93,13 +95,17 @@ function act() {
   if (!tool) { haptic('warn'); return }
   if (CH.state === 'bag') return;
   if (CH.state === 'ladder') { ladPlaceTap(null); return }
+  if (CH.state === 'winch') { leaveWinch(); return }
+  if (CH.held && CH.held.hook) { const t = nearItem(x => !x.hook && !x.mounted); if (t) crAttach(t); else dropItem(); return }   // крюк: за ближнюю вещь или отпустить
+  if (!CH.held && crNear()) { enterWinch(); return }
   if (CH.state === 'jump' || CH.state === 'fall') return;
-  if (CH.held && CH.held.type === 'ladder') { const L = ladderAhead(); if (L) { placeLadder(L.s, L.k, L.z); return } if (tool === 'glove' && rackNear()) { useRack(); return } }
+  if (CH.held && CH.held.type === 'ladder') { const L = ladAhead(); if (L) { ladPlace(...L); return } if (tool === 'glove' && rackNear()) { useRack(); return } }   // на подсвеченное место
+  if (CH.held && CH.held.type === 'panel') { const P = panelAhead(); if (P) { placePanel(...P); return } if (tool === 'glove' && rackNear()) { useRack(); return } }
   if (CH.held && CH.held.type === 'tin') { const s = spotAhead(); if (s && s.state) { useSpot(s); return } }   // пустую банку — к разрыхлённым червям
   if (tool === 'glove') {                                      // перчатка: поднять предмет перед собой или поставить тот, что в руках
-    if (CH.held) { if (CH.held.type !== 'ladder' && !CH.drag && nearTable(.6)) putOnTable(); else dropItem(); return }
-    const t = nearItem(t => !TYPES[t.type].heavy) || nearItem(t => true), lt = !t && ladderInReach();
-    if (t) grabItem(t); else if (rackNear()) useRack(); else if (lt) takeLadder(lt); else shakeTool('glove'); return }
+    if (CH.held) { if (CH.held.type !== 'ladder' && CH.held.type !== 'panel' && !CH.drag && nearTable(.6)) putOnTable(); else dropItem(); return }
+    const t = nearItem(t => !TYPES[t.type].heavy) || nearItem(t => true), lt = !t && ladderInReach(), pn = !t && !lt && panelInReach();
+    if (t) grabItem(t); else if (rackNear()) useRack(); else if (lt) takeLadder(lt); else if (pn) takePanel(pn); else shakeTool('glove'); return }
   if (CH.held) { busy(); return }                              // руки заняты: ни копать, ни ломать
   if (tool === 'bar') {                                        // лом: ближайший ломаемый предмет перед персонажем
     const t = nearItem(t => TYPES[t.type].breaks); if (t) { CH.swing = .3; breakTrash(t) } else shakeTool('bar'); return }
@@ -125,6 +131,7 @@ function nearItem(ok) {                                        // ближайш
 }
 /* перчатка: предмет поднимается к груди и едет вместе с персонажем; повторное действие ставит его перед собой */
 function grabItem(t) {
+  if (CR.att && (t === CR.att.t || t.hook)) crDetach();          // взял груз или сам крюк — крюк отцепился
   if (TYPES[t.type].drag) { startDrag(t); return }               // не поднять — тащит волоком
   const hv = TYPES[t.type].heavy; if (hv) { shakeTool('glove'); haptic('warn'); toast(hv === true ? 'Слишком тяжёлая — даже не сдвинуть' : hv); return }
   const b = t.body; t.held = true; CH.held = t; t.hinted = false; CH.grip = null; CH.up = 0; CH.upW = 0; CH.upAsk = 0;
@@ -137,8 +144,8 @@ for (const k in TYPES) if (!CATS[TYPES[k].cat]) console.warn('У вещи без
 const PRICE = { tin: 1, coffee: 2, beer: 1, glass: 1, milk: 1, pipeHalf: 4, wormTin: 5, tireQuarter: 1, skeleton: 1, skull: 1, skelChest: 1, skelLegs: 1, beam: 1, brick: 1, radiator: 4, slipper: 1, boot: 2, coal: 2, gold: 12, rug: 1, cushion: 1, basin: 3, ticket: 5, cleaver: 3, fishbone: 1, tv: 8, fridgeDoor: 5, fridge: 10, plankHalf: 1, chairArm: 2, chairBack: 2, potHalf: 1, seal: 15, trashBag: 2 };   // сколько монет даёт торговец за кусочек мусора
 function heldFree(x, y, z, sell) {                             // можно ли держать предмет в этой точке
   const inPit = x > PIT0 + .12 && x < PIT1 - .12 && z > PIT0 + .12 && z < PIT1 - .12;
-  const inWin = sell && SHOP.revealed && x > WIN.x0 + .08 && x < WIN.x1 - .08 && z > BASKET.z - BASKET.r + .1 && z <= PIT0 + .06 && y > SHOP.floor + .12 && y < SHOP.ceil - .12;
-  return ((inPit || inWin) && !solidAt(Math.floor(x), Math.floor(z), Math.floor(-y / BH))) || outerHoldFree(x, y, z);
+  const inSh = SHOP.revealed && inShopRoom(x, z, .08) && y > SHOP.floor + .06 && y < (z > PIT0 - 1 ? SHOP.door : SHOP.ceil) - .08 && !shopHit(x, z, y);   // в лавке: под подзором у входа, внутри — до потолка
+  return ((inPit || inSh) && !solidAt(Math.floor(x), Math.floor(z), Math.floor(-y / BH)) && !panSolid(x, y, z, .06)) || outerHoldFree(x, y, z);
 }
 function poseFree(t, x, y, z, yaw, sell) {                    // весь предмет (его углы и середины сторон) не в стене и не за краем
   const c = Math.cos(yaw), s = Math.sin(yaw), L = t.local, m = .06;

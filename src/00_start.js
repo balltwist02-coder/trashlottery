@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import { createKiryu } from './kiryu.js?v=10';
+import { createKiryu } from './kiryu.js?v=11';
 import { createMerchant } from './merchant.js?v=1';
 import { createKudzuya } from './kudzuya.js?v=1';
 
@@ -133,11 +133,10 @@ const N = 6, DIG = PLOT.length - 10, BOT = DIG + 10;   // ниже дна ямы
 const PIT0 = 2, PIT1 = 6, PC = (PIT0 + PIT1) / 2; // яма занимает x,z от 2 до 6
 const ACT = []; for (let j = PIT0; j < PIT1; j++) for (let i = PIT0; i < PIT1; i++) ACT.push([i, j]);
 const BH = 0.8165;                               // высота блока: кубы выглядят ровно как изометрические спрайты
-/* лавка подземного торговца — ниша в правой декоративной стенке (ряд j=1): клетки i0..i1-1, слои z0..z1 (2 блока высотой) */
-const SHOP = { i0: 2, i1: 6, j0: 0, j1: 1, z0: 3, z1: 4, revealed: false };   // во всю видимую стенку, 2 блока в глубину; сбоку открыто
-SHOP.floor = -(SHOP.z1 + 1) * BH; SHOP.ceil = -SHOP.z0 * BH;
-const BASKET = { x: 5.02, z: 1.42, r: .5, h: .62 };          // огромная корзина справа от торговца
-const WIN = { x0: BASKET.x - .55, x1: BASKET.x + .55 };      // «окно» в невидимой стенке — только над корзиной
+/* лавка подземного торговца — ниша в правой декоративной стенке (ряд j=1): клетки i0..i1-1, слои z0..z1 (3 блока высотой, вход — 2.5 блока: сверху подзор) */
+const SHOP = { i0: 2, i1: 6, j0: 0, j1: 1, z0: 2, z1: 4, revealed: false };   // во всю видимую стенку, 2 блока в глубину; сбоку открыто
+SHOP.floor = -(SHOP.z1 + 1) * BH; SHOP.ceil = -SHOP.z0 * BH; SHOP.door = SHOP.floor + 2.5 * BH;   // door — верх входа (низ подзора)
+const SALE = { x0: 4.25, x1: 5.6, z0: .15, z1: 1.85 };          // ковёр для продажи: что на нём лежит — в списке у торговца
 const MERCH = { x: 3.75, z: 1.4, ry: .15 };                 // где сидит торговец: у самого края, чуть развёрнут к игроку
 const inShop = (i, j, z) => j >= SHOP.j0 && j <= SHOP.j1 && i >= SHOP.i0 && i < SHOP.i1 && z >= SHOP.z0 && z <= SHOP.z1;
 const PX = 64 / Math.SQRT2;                      // пикселей на единицу мира (ромб верха = 64 px)

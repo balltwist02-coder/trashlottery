@@ -14,7 +14,7 @@ const texts = parts.map(f => fs.readFileSync(path.join(SRC, f), 'utf8'));
 const game = texts.join('');
 const KIRYU = /from '\.\/kiryu\.js\?v=\d+';/;
 if (!KIRYU.test(game)) { console.error('не нашёл строку импорта kiryu.js — демо не собрать'); process.exit(1) }
-const demo = game.replace(KIRYU, "from './kiryu_demo.js?v=7';");
+const demo = game.replace(KIRYU, "from './kiryu_demo.js?v=8';");
 const OUT = { '3d_main.js': game, 'demo_main.js': demo };
 
 const arg = process.argv[2];

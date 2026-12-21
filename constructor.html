@@ -145,7 +145,7 @@ const ITEMS = [
   ['beam', 'Брусок'], ['brick', 'Кирпич'], ['radiator', 'Батарея'], ['slipper', 'Тапочек'], ['boot', 'Сапог'], ['coal', 'Уголь'], ['gold', 'Золото'],
   ['rug', 'Обрезок ковра'], ['cushion', 'Подушка'], ['basin', 'Железный таз'], ['ticket', 'Лотерейный билет'], ['cleaver', 'Тесак'], ['fishbone', 'Скелет рыбы'],
   ['plank', 'Доска с дырками', 2], ['trashBag', 'Мусорный пакет'], ['tv', 'Телевизор', 2], ['fridgeDoor', 'Дверца холодильника', 2], ['fridge', 'Холодильник', 2],
-  ['chairFrame', 'Кресло', 4], ['pot', 'Горшок (с печатью)'], ['seal', 'Печать со звездой'], ['lantern', 'Фонарь'], ['ladder', 'Лестница'],
+  ['chairFrame', 'Кресло', 4], ['pot', 'Горшок (с печатью)'], ['seal', 'Печать со звездой'], ['lantern', 'Фонарь'], ['ladder', 'Лестница'], ['panel', 'Навесная панель'],
 ];
 const INAME = Object.fromEntries(ITEMS.map(([k, n]) => [k, n])), IFOOT = Object.fromEntries(ITEMS.map(([k, , f]) => [k, f || 1]));
 const SHORT = k => (INAME[k] || k).split(' ')[0].slice(0, 6);

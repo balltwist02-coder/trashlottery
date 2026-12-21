@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import { createKiryu } from './kiryu.js?v=10';
+import { createKiryu } from './kiryu.js?v=11';
 import { createMerchant } from './merchant.js?v=1';
 import { createKudzuya } from './kudzuya.js?v=1';
 
@@ -133,11 +133,10 @@ const N = 6, DIG = PLOT.length - 10, BOT = DIG + 10;   // ниже дна ямы
 const PIT0 = 2, PIT1 = 6, PC = (PIT0 + PIT1) / 2; // яма занимает x,z от 2 до 6
 const ACT = []; for (let j = PIT0; j < PIT1; j++) for (let i = PIT0; i < PIT1; i++) ACT.push([i, j]);
 const BH = 0.8165;                               // высота блока: кубы выглядят ровно как изометрические спрайты
-/* лавка подземного торговца — ниша в правой декоративной стенке (ряд j=1): клетки i0..i1-1, слои z0..z1 (2 блока высотой) */
-const SHOP = { i0: 2, i1: 6, j0: 0, j1: 1, z0: 3, z1: 4, revealed: false };   // во всю видимую стенку, 2 блока в глубину; сбоку открыто
-SHOP.floor = -(SHOP.z1 + 1) * BH; SHOP.ceil = -SHOP.z0 * BH;
-const BASKET = { x: 5.02, z: 1.42, r: .5, h: .62 };          // огромная корзина справа от торговца
-const WIN = { x0: BASKET.x - .55, x1: BASKET.x + .55 };      // «окно» в невидимой стенке — только над корзиной
+/* лавка подземного торговца — ниша в правой декоративной стенке (ряд j=1): клетки i0..i1-1, слои z0..z1 (3 блока высотой, вход — 2.5 блока: сверху подзор) */
+const SHOP = { i0: 2, i1: 6, j0: 0, j1: 1, z0: 2, z1: 4, revealed: false };   // во всю видимую стенку, 2 блока в глубину; сбоку открыто
+SHOP.floor = -(SHOP.z1 + 1) * BH; SHOP.ceil = -SHOP.z0 * BH; SHOP.door = SHOP.floor + 2.5 * BH;   // door — верх входа (низ подзора)
+const SALE = { x0: 4.25, x1: 5.6, z0: .15, z1: 1.85 };          // ковёр для продажи: что на нём лежит — в списке у торговца
 const MERCH = { x: 3.75, z: 1.4, ry: .15 };                 // где сидит торговец: у самого края, чуть развёрнут к игроку
 const inShop = (i, j, z) => j >= SHOP.j0 && j <= SHOP.j1 && i >= SHOP.i0 && i < SHOP.i1 && z >= SHOP.z0 && z <= SHOP.z1;
 const PX = 64 / Math.SQRT2;                      // пикселей на единицу мира (ромб верха = 64 px)
@@ -372,9 +371,13 @@ function removeBlock(i, j, z) { const b = blocks.get(i + ',' + j + ',' + z); if 
   const wall = (x0, x1, y0, y1, z0, z1) => world.addBody(new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, shape: new CANNON.Box(new CANNON.Vec3((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2)),
     position: new CANNON.Vec3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), collisionFilterGroup: G_BLOCK, collisionFilterMask: G_TRASH }));
   wall(PIT0 - .45, PIT0, bot, top, PC - hw, PC + hw); wall(PIT1, PIT1 + 1, bot, top, PC - hw, PC + hw); wall(PC - hw, PC + hw, bot, top, PIT1, PIT1 + 1);
-  // сторона лавки: на высоте ниши над корзиной стенки нет — туда можно опустить мусор
-  wall(PC - hw, WIN.x0, bot, top, PIT0 - 1, PIT0); wall(WIN.x1, PC + hw, bot, top, PIT0 - 1, PIT0);
-  wall(WIN.x0, WIN.x1, SHOP.ceil, top, PIT0 - 1, PIT0); wall(WIN.x0, WIN.x1, bot, SHOP.floor, PIT0 - 1, PIT0) }
+  // сторона лавки: правая стенка — до её верха (сверху кран ставит груз); вход в лавку открыт от пола до подзора
+  const X0 = SHOP.i0, X1 = SHOP.i1;
+  wall(PC - hw, X0, bot, 0, PIT0 - 1, PIT0); wall(X1, PC + hw, bot, 0, PIT0 - 1, PIT0);
+  wall(X0, X1, SHOP.door, 0, PIT0 - 1, PIT0); wall(X0, X1, bot, SHOP.floor, PIT0 - 1, PIT0);
+  // сама лавка для вещей: пол, задняя стенка, бока, потолок (у блоков стенки своих тел нет)
+  wall(X0, X1, SHOP.floor - .4, SHOP.floor, -.3, PIT0 - 1); wall(X0, X1, SHOP.floor, SHOP.ceil, -.3, 0);
+  wall(X0 - .3, X0, SHOP.floor, SHOP.ceil, -.3, PIT0); wall(X1, X1 + .3, SHOP.floor, SHOP.ceil, -.3, PIT0); wall(X0, X1, SHOP.ceil, SHOP.ceil + .3, -.3, PIT0 - 1) }
 
 /* ---------- свет только для мусора (блоки уже нарисованы с тенью) ---------- */
 scene.add(new THREE.AmbientLight(0xffffff, AMB * Math.PI));
@@ -700,7 +703,7 @@ function makeTrash(type, x, y, z, ry, layer) {
   g.position.set(x, y, z); g.rotation.y = ry; scene.add(g); g.updateMatrixWorld(true);
   const colors = new Map(); g.traverse(o => { if (o.isMesh) colors.set(o, o.material) });
   const t = { type, layer, g, colors, cells: [], active: false, body: null, held: false };
-  g.traverse(o => { if (o.isMesh) { o.userData.t = t; o.castShadow = o.receiveShadow = true } });
+  g.traverse(o => { if (o.isMesh) { o.userData.t = t; o.castShadow = true; o.receiveShadow = !TYPES[type].noRecv } });   // noRecv: тонкие плоские вещи на свету иначе в полоску
   trash.push(t); return t;
 }
 function genTrashV0() {                                        // участки, созданные до таблиц находок (без pl.lv): ровно как было, иначе у них перемешался бы мусор
@@ -1100,7 +1103,7 @@ function lightSources() {
   for (const t of trash) { const L = TYPES[t.type].light; if (!L || !t.active || !t.body) continue;
     if (t.held) { out.push([Math.floor(CH.x), Math.floor(CH.z), Math.floor(-(CH.y + .9) / BH), L]); continue }   // в руках — светит там, где стоит Кирью
     const p = t.body.position; out.push([Math.floor(p.x), Math.floor(p.z), Math.floor(-(p.y + .05) / BH), L]) }
-  out.push([Math.floor(SHOP.lamp.x), Math.floor(SHOP.lamp.z), Math.floor(-SHOP.lamp.y / BH), 15]);
+  for (const L of SHOP.lamps) out.push([Math.floor(L.x), Math.floor(L.z), Math.floor(-L.y / BH), 15]);
   if (BAG.lit > 0) out.push([Math.floor(BAG.lp.x), Math.floor(BAG.lp.z), Math.floor(-(BAG.lp.y + .6) / BH), BAG.lit]);   // рабочий свет у расстеленного мешка   // фонарь в лавке (видно через открытый бок)
   return out;
 }
@@ -1152,7 +1155,7 @@ function lightAt(x, y, z) {                                  // плавная �
   for (const [a, wa] of [[0, 1 - fx], [1, fx]]) for (const [b, wb] of [[0, 1 - fy], [1, fy]]) for (const [c, wc] of [[0, 1 - fz], [1, fz]]) {
     const ii = i0 + a, jj = j0 + b, zz = z0 + c;
     l += wa * wb * wc * (solidAt(ii, jj, zz) && ii >= 0 && jj >= 0 && ii < N && jj < N ? Lget(ii, jj, zz) * .7 : Lget(ii, jj, zz)) }
-  return brOf(l);
+  const b = brOf(l); return SHOP.revealed && y > SHOP.floor - .2 && y < SHOP.ceil && inShopRoom(x, z) ? Math.max(b, .32) : b;   // в шатре не бывает совсем темно
 }
 function dimGroup(o, br, store) {                            // умножаем цвета материалов на яркость (светящиеся части не трогаем)
   o.traverse(m => { if (!m.isMesh) return; for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
@@ -1169,7 +1172,9 @@ function updateLight() {
   chunkDirty.clear();
   for (const t of trash) if (t.g.visible) { const p = t.g.position, br = lightAt(p.x, p.y + .15, p.z);
     if (t.br === undefined || Math.abs(t.br - br) > .004) { t.br = br; if (!t.base) t.base = new Map(); dimGroup(t.g, br, t.base) } }
-  { const mb = Math.min(1.7, .07 + 2.5 * lightAt(MERCH.x, SHOP.floor + .7, MERCH.z));
+  for (const p of PANELS.values()) { const br = lightAt(p.i + .5, panTop(p.z) + .15, p.j + .5);   // висящие панели — освещены как вещи (иначе слишком яркие и полосатые)
+    if (p.br === undefined || Math.abs(p.br - br) > .004) { p.br = br; if (!p.base) p.base = new Map(); dimGroup(p.g, br, p.base) } }
+  { const mb = Math.min(1.7, .45 + 2.5 * lightAt(MERCH.x, SHOP.floor + .7, MERCH.z));
     if (shopG.br === undefined || Math.abs(shopG.br - mb) > .004) { shopG.br = mb; dimGroup(shopG.userData.mer.root, mb, merBase) } }
   const cb = Math.max(.05, .5 * BAG.k, lightAt(CH.x, CH.y + .8, CH.z)) * (HOUSE.under ? .62 : 1);   // под полом дома — в тени    // Кирью совсем не пропадает во тьме — виден силуэт и огонёк каски
   if (CH.br === undefined || Math.abs(CH.br - cb) > .004) { CH.br = cb; dimGroup(chG, cb, chBase) }
@@ -1236,7 +1241,7 @@ const ray = new THREE.Raycaster();
 const ndc = e => { const r = cv.getBoundingClientRect(); return new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1) };
 function pick(e) {
   ray.setFromCamera(ndc(e), LC.k > .5 && LC.init ? LC.cam : cam);   // на лестнице смотрим через киношную камеру — и тапаем через неё
-  const objs = [...chunks.filter(c => c && c.mesh.visible).map(c => c.mesh), ...trash.filter(t => t.g.visible).map(t => t.g), ...(shopG.visible ? [shopG] : []), KIT.g, KZ.g];
+  const objs = [...chunks.filter(c => c && c.mesh.visible).map(c => c.mesh), ...trash.filter(t => t.g.visible).map(t => t.g), ...(shopG.visible ? [shopG] : []), KIT.g, KZ.g, PANG, ...((CH.held && CH.held.type === 'panel') || panLad() ? PGH.pool.filter(m => m.visible) : []), ...LGH.pool.filter(m => m.visible), CR.g];   // только видимые подсказки
   const h = ray.intersectObjects(objs, true)[0]; if (!h) return null;
   if (h.object.userData.chunk === undefined) return h;
   const p = h.point.clone().addScaledVector(h.face.normal, -.02), i = Math.floor(p.x), j = Math.floor(p.z), z = Math.floor(-p.y / BH), b = blocks.get(i + ',' + j + ',' + z);
@@ -1265,21 +1270,24 @@ const faceTo = (x, z) => { const v = new THREE.Vector3(x - CH.x, 0, z - CH.z); i
 function tap(e) {
   if (CH.state === 'ladder') { ladPlaceTap(pick(e)); return }
   const h = pick(e);
-  if (h && h.object.userData.rack) { useRack(); return }
+  if (h && h.object.userData.ghost) { const [i, j, z] = h.object.userData.ghost; if (!panOk(i, j, z) && !panReach(i, j, z)) placePanel(i, j, z); return }   // тап по подсвеченному месту — повесить панель
+  if (h && h.object.userData.rack) { useRack(h.point.z); return }
+  if (h && h.object.userData.lghost) { const g = h.object.userData.lghost; if (CH.held && CH.held.type === 'ladder' && !segOk(colById(g[0]), g[1])) ladPlace(...g); return }   // лестница — на подсвеченное место   // лестница у панели — на подсвеченное место
+  if (h && h.object.userData.t && h.object.userData.t.mounted && CH.held) { ladTap(h.object.userData.t); return }   // с лестницей или панелью в руках — по повешенной лестнице: залезть
+  if (CH.held && (CH.held.type === 'panel' || CH.held.type === 'ladder')) { dropItem(); return }   // тап мимо подсказки — положить панель или лестницу на пол
+  if (h && h.object.userData.panel) { const p = PANELS.get(h.object.userData.panel);           // тап по висящей панели: перчаткой — снять
+    if (p && tool === 'glove' && !CH.held) { takePanel(p); return }
+    if (p && CH.held && CH.held.type === 'panel') { toast('Тапни по подсвеченному месту', 0); return } }
   if (h && h.object.userData.kz) { kzTalk(); return }
   if (h && h.object.userData.table) { tableTap(); return }
   if (h && h.object.userData.t && h.object.userData.t.mounted) { ladTap(h.object.userData.t); return }
+  if (h && h.object.userData.crane) { if (crNear()) enterWinch(); else toast('Подойди к лебёдке — она у стойки крана', 0); return }
   if (h && h.object.userData.merchant) { if (nearShop()) openShop(); else toast('Надо подойти к лавке поближе', 0); return }
-  if (h && h.object.userData.deco && Math.hypot(h.point.x - BASKET.x, h.point.z - BASKET.z) < BASKET.r + .12) { if (CH.held && tool === 'glove') act(); else toast(CH.held ? 'Возьми перчатку и отпусти предмет над корзиной' : 'Корзина торговца: неси мусор в перчатке'); return }
-  if (CH.held && CH.held.type === 'ladder' && h) {               // с лестницей в руках — тап по грани стенки вешает её туда
-    if (h.object.userData.deco) { toast(LAD_WHY.shop, 0); return }
-    const L = ladFromHit(h); if (L) { const why = ladOk(L.s, L.k, L.z);
-      if (!why) placeLadder(L.s, L.k, L.z); else toast(why === 'far' ? 'Не дотянуться — залезь по лестнице с этой лестницей в руках' : LAD_WHY[why], 0); return }
-  }
   const t = h && h.object.userData.t;
   if (t && t.active && !t.held) {                              // тап по предмету рядом — применить инструмент именно к нему
     const p = itemPt(t);
     if (Math.hypot(p.x - CH.x, p.z - CH.z) < 1 && Math.abs(p.y - CH.y) < 1) {
+      if (CH.held && CH.held.hook && t !== CH.held) { faceTo(p.x, p.z); crAttach(t); return }   // крюк в руках — зацепить
       if (tool === 'glove' && !CH.held) { faceTo(p.x, p.z); grabItem(t); return }
       if (tool === 'bar') { if (CH.held) { busy(); return } if (!TYPES[t.type].breaks) { shakeTool('bar'); return } faceTo(p.x, p.z); CH.swing = .3; breakTrash(t); return }
     }
@@ -1329,8 +1337,9 @@ function breakTrash(t) {
 @keyframes sayin{from{transform:translateY(6px) scale(.6);opacity:0}}@keyframes sayout{to{transform:translateY(-4px) scale(.8);opacity:0}}
 `; document.head.append(st) }
 const SAY = { q: [], cur: null, el: null, pos: new THREE.Vector3() };
+const TOASTS = [];                                             // последние подсказки (для тестов)
 function toast(s, p = 1) {
-  s = String(s);
+  s = String(s); TOASTS.push(s); if (TOASTS.length > 30) TOASTS.shift();
   if (SAY.cur && SAY.cur.s === s) { SAY.cur.n++; SAY.cur.end = Math.max(SAY.cur.end, performance.now() + 900); sayText(); return }
   const same = SAY.q.find(m => m.s === s); if (same) { same.n++; same.p = Math.max(same.p, p); return }
   const m = { s, p, n: 1 }; let k = SAY.q.findIndex(o => o.p < p); if (k < 0) k = SAY.q.length; SAY.q.splice(k, 0, m);
@@ -1439,6 +1448,8 @@ function drawOutlines() {
   trash.forEach((t, k) => { if (!t.idMat) t.idMat = new THREE.MeshBasicMaterial();
     t.idMat.color.setRGB((k % 250 + 1) / 255, 0, 0);
     t.g.traverse(o => { if (o.isMesh) { saved.push([o, o.material]); o.material = t.idMat } }) });
+  { let k = trash.length; for (const p of PANELS.values()) { if (!p.idMat) p.idMat = new THREE.MeshBasicMaterial(); p.idMat.color.setRGB((k++ % 250 + 1) / 255, 0, 0);   // висящие панели — одним цветом, как вещи:
+    p.g.traverse(o => { if (o.isMesh) { saved.push([o, o.material]); o.material = p.idMat } }) } }                                                 // иначе обводка рисует каждую доску
   chG.traverse(o => { if (o.isMesh) { saved.push([o, o.material]); o.material = CH_ID } });
   const shV = shadow.visible; shadow.visible = false; for (const p of parts) p.m.visible = false;
   const dm = [DECO.moss, DECO.lich, WORM.mesh]; for (const m of dm) m.visible = false;   // мох, лишайник и черви обводки не получают
@@ -1490,13 +1501,17 @@ function act() {
   if (!tool) { haptic('warn'); return }
   if (CH.state === 'bag') return;
   if (CH.state === 'ladder') { ladPlaceTap(null); return }
+  if (CH.state === 'winch') { leaveWinch(); return }
+  if (CH.held && CH.held.hook) { const t = nearItem(x => !x.hook && !x.mounted); if (t) crAttach(t); else dropItem(); return }   // крюк: за ближнюю вещь или отпустить
+  if (!CH.held && crNear()) { enterWinch(); return }
   if (CH.state === 'jump' || CH.state === 'fall') return;
-  if (CH.held && CH.held.type === 'ladder') { const L = ladderAhead(); if (L) { placeLadder(L.s, L.k, L.z); return } if (tool === 'glove' && rackNear()) { useRack(); return } }
+  if (CH.held && CH.held.type === 'ladder') { const L = ladAhead(); if (L) { ladPlace(...L); return } if (tool === 'glove' && rackNear()) { useRack(); return } }   // на подсвеченное место
+  if (CH.held && CH.held.type === 'panel') { const P = panelAhead(); if (P) { placePanel(...P); return } if (tool === 'glove' && rackNear()) { useRack(); return } }
   if (CH.held && CH.held.type === 'tin') { const s = spotAhead(); if (s && s.state) { useSpot(s); return } }   // пустую банку — к разрыхлённым червям
   if (tool === 'glove') {                                      // перчатка: поднять предмет перед собой или поставить тот, что в руках
-    if (CH.held) { if (CH.held.type !== 'ladder' && !CH.drag && nearTable(.6)) putOnTable(); else dropItem(); return }
-    const t = nearItem(t => !TYPES[t.type].heavy) || nearItem(t => true), lt = !t && ladderInReach();
-    if (t) grabItem(t); else if (rackNear()) useRack(); else if (lt) takeLadder(lt); else shakeTool('glove'); return }
+    if (CH.held) { if (CH.held.type !== 'ladder' && CH.held.type !== 'panel' && !CH.drag && nearTable(.6)) putOnTable(); else dropItem(); return }
+    const t = nearItem(t => !TYPES[t.type].heavy) || nearItem(t => true), lt = !t && ladderInReach(), pn = !t && !lt && panelInReach();
+    if (t) grabItem(t); else if (rackNear()) useRack(); else if (lt) takeLadder(lt); else if (pn) takePanel(pn); else shakeTool('glove'); return }
   if (CH.held) { busy(); return }                              // руки заняты: ни копать, ни ломать
   if (tool === 'bar') {                                        // лом: ближайший ломаемый предмет перед персонажем
     const t = nearItem(t => TYPES[t.type].breaks); if (t) { CH.swing = .3; breakTrash(t) } else shakeTool('bar'); return }
@@ -1522,6 +1537,7 @@ function nearItem(ok) {                                        // ближайш
 }
 /* перчатка: предмет поднимается к груди и едет вместе с персонажем; повторное действие ставит его перед собой */
 function grabItem(t) {
+  if (CR.att && (t === CR.att.t || t.hook)) crDetach();          // взял груз или сам крюк — крюк отцепился
   if (TYPES[t.type].drag) { startDrag(t); return }               // не поднять — тащит волоком
   const hv = TYPES[t.type].heavy; if (hv) { shakeTool('glove'); haptic('warn'); toast(hv === true ? 'Слишком тяжёлая — даже не сдвинуть' : hv); return }
   const b = t.body; t.held = true; CH.held = t; t.hinted = false; CH.grip = null; CH.up = 0; CH.upW = 0; CH.upAsk = 0;
@@ -1534,8 +1550,8 @@ for (const k in TYPES) if (!CATS[TYPES[k].cat]) console.warn('У вещи без
 const PRICE = { tin: 1, coffee: 2, beer: 1, glass: 1, milk: 1, pipeHalf: 4, wormTin: 5, tireQuarter: 1, skeleton: 1, skull: 1, skelChest: 1, skelLegs: 1, beam: 1, brick: 1, radiator: 4, slipper: 1, boot: 2, coal: 2, gold: 12, rug: 1, cushion: 1, basin: 3, ticket: 5, cleaver: 3, fishbone: 1, tv: 8, fridgeDoor: 5, fridge: 10, plankHalf: 1, chairArm: 2, chairBack: 2, potHalf: 1, seal: 15, trashBag: 2 };   // сколько монет даёт торговец за кусочек мусора
 function heldFree(x, y, z, sell) {                             // можно ли держать предмет в этой точке
   const inPit = x > PIT0 + .12 && x < PIT1 - .12 && z > PIT0 + .12 && z < PIT1 - .12;
-  const inWin = sell && SHOP.revealed && x > WIN.x0 + .08 && x < WIN.x1 - .08 && z > BASKET.z - BASKET.r + .1 && z <= PIT0 + .06 && y > SHOP.floor + .12 && y < SHOP.ceil - .12;
-  return ((inPit || inWin) && !solidAt(Math.floor(x), Math.floor(z), Math.floor(-y / BH))) || outerHoldFree(x, y, z);
+  const inSh = SHOP.revealed && inShopRoom(x, z, .08) && y > SHOP.floor + .06 && y < (z > PIT0 - 1 ? SHOP.door : SHOP.ceil) - .08 && !shopHit(x, z, y);   // в лавке: под подзором у входа, внутри — до потолка
+  return ((inPit || inSh) && !solidAt(Math.floor(x), Math.floor(z), Math.floor(-y / BH)) && !panSolid(x, y, z, .06)) || outerHoldFree(x, y, z);
 }
 function poseFree(t, x, y, z, yaw, sell) {                    // весь предмет (его углы и середины сторон) не в стене и не за краем
   const c = Math.cos(yaw), s = Math.sin(yaw), L = t.local, m = .06;
@@ -1572,7 +1588,7 @@ function upPtFree(x, y0, y1, z) {                               // точка в
   if (inD && y1 > HF - .25 && y0 < HF + .05) return false;      // пол дома снизу
   if (y0 > HF - .2 && y1 > HF + 2.3) return false;              // потолок
   if (x > PIT0 - .45 && x < PIT1 + .45 && z > PIT0 - .45 && z < PIT1 + .45 && y1 < HF - .25)
-    return !solidAt(Math.floor(x), Math.floor(z), Math.floor(-y0 / BH)) && !solidAt(Math.floor(x), Math.floor(z), Math.floor(-y1 / BH)) && !kitHit(x, z, y0);
+    return !solidAt(Math.floor(x), Math.floor(z), Math.floor(-y0 / BH)) && !solidAt(Math.floor(x), Math.floor(z), Math.floor(-y1 / BH)) && !kitHit(x, z, y0) && !panSpan(x, y0, y1, z);
   return outerHoldFree(x, y0, z) && outerHoldFree(x, y1, z);
 }
 function upFreeAt(t, x, y, z, yaw, rot = t.carryRot || 0) {
@@ -1628,6 +1644,7 @@ function carryPose(t, dt = 0) {
 /* предмет провалился за карту: возвращаем его — он падает сверху ямы прямо на персонажа */
 function lostItem(t) {
   const p = t.body.position, out = p.x < PIT0 - .2 || p.x > PIT1 + .2 || p.z < PIT0 - .2 || p.z > PIT1 + .2;
+  if (inShopRoom(p.x, p.z) && p.y > SHOP.floor - .4) return false;   // в лавке на полу — на месте
   if (out) return p.y < -.5;                                    // за краем ямы — только если упала ниже верха стенок
   const a = cellAt(p.x, p.z); return a >= 0 ? p.y < floorY(a) - 1.2 : p.y < -(BOT + 1) * BH;   // в яме — только если провалилась сквозь пол своей клетки
 }
@@ -1640,16 +1657,9 @@ function returnItem(t) {
   b.velocity.set(0, 0, 0); b.angularVelocity.set((Math.random() - .5) * 4, 0, (Math.random() - .5) * 4); b.wakeUp(); t.falling = false; t.fallV = 0;
   toast('Сверху что-то летит!');
 }
-const winZone = p => p.x > WIN.x0 && p.x < WIN.x1 && p.z < PIT0 - .02 && p.z > BASKET.z - BASKET.r - .3 && p.y > SHOP.floor - 1.2 && p.y < SHOP.ceil + .3;   // за окном над корзиной
-function basketTake(t) {                                       // корзина торговца: мусор — в монеты, остальное выкидывает обратно
-  const price = PRICE[t.type], p = t.body.position;
-  if (!price) { t.body.position.set(BASKET.x, SHOP.floor + 1, PIT0 + .35); t.body.velocity.set(0, 1.5, 1.4); t.body.wakeUp();
-    toast(t.type === 'pipe' ? 'Торговец: «Целиком не возьму — разломай»' : 'Торговец: «Это оставь себе»'); return }
-  removeTrash(t); addCoins(price, BASKET.x, SHOP.floor + BASKET.h, BASKET.z); GAME.st.e += price;
-  burst(BASKET.x, SHOP.floor + BASKET.h, BASKET.z, ['#f2c14e', '#fff6c8', '#d99a2b'], 14, .7); haptic('medium');
-}
 function dropItem(here) {
   const t = CH.held; if (!t) return; const b = t.body;
+  if (CH.drag && !here && Math.abs(t.drag.pose.p) > .22) { toast('Тут не отпустить — скатится. Дотащи до ровного', 0); haptic('warn'); return }
   if (CH.drag) { CH.drag = false; b.type = CANNON.Body.DYNAMIC; b.collisionResponse = true; b.updateMassProperties(); b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0); b.wakeUp();
     t.held = false; CH.held = null; CH.grip = null; haptic('light'); sepCheck(t); wakeNear(t); return }        // ставим там, где держали (место уже проверено: не в стене и не за краем)
   if (!here && CH.up > 0 && CH.dropP) { b.position.set(CH.dropP.x, CH.dropP.y, CH.dropP.z); CH.up = 0; CH.upW = 0 }   // над головой — сначала опускает перед собой (или к ногам, если впереди стенка)
@@ -1659,38 +1669,71 @@ function dropItem(here) {
 }
 
 /* ---------- волок: то, что не поднять (шина, холодильник), Кирью тащит по земле ----------
-   вещь остаётся на полу, как лежала; Кирью стоит к ней лицом и тянет за собой (пятится или идёт боком), не разворачиваясь. Идёт медленно.
-   Тащить можно только по ровному: ступенька вверх или вниз, край ямы, стенка под вещью — дальше не пускает,
-   ни прыгнуть, ни залезть, ни на лестницу. Пол под ногами пропал — отпускает */
-const DRAG_SPEED = .35;
+   вещь едет следом по тропе, которую Кирью прошёл сам (как змейка): ближний край — у рук, дальний — на тропе позади на длину вещи.
+   Поэтому она заворачивает на площадках, ложится на пролёты лестницы к дому (и на крутой), проходит в дверь — там, где прошёл Кирью.
+   Толкать можно только вдоль вещи: впереди обрыв или ступенька выше 0.45 — дальше не пускает. Ни прыгнуть, ни залезть, ни на лестницу.
+   На склоне не отпустить — скатится */
+const DRAG_SPEED = .35, DRAG_STEP = .46;
+const dqy = a => new CANNON.Quaternion().setFromEuler(0, a, 0);
+function dragSolid(x, y, z) {                                    // точка в стенке: блок ямы, стеллаж, стена дома
+  if (y < -.1 && solidAt(Math.floor(x), Math.floor(z), Math.floor(-(y + .1) / BH))) return true;
+  if (kitHit(x, z, y + .05) || crHit(x, z, y + .05)) return true;
+  return y > HF - .5 && !INSIDE.some(r => inR(r, x, z, .05));
+}
+function dragCourse(t) {                                         // тянут за торец: курс — вдоль длинной стороны вещи, к ближнему к Кирью концу
+  const b = t.body, L = t.local; let best = null;
+  for (const [ax, ext] of [[new CANNON.Vec3(1, 0, 0), L.max.x - L.min.x], [new CANNON.Vec3(0, 1, 0), L.max.y - L.min.y], [new CANNON.Vec3(0, 0, 1), L.max.z - L.min.z]]) {
+    const w = b.quaternion.vmult(ax), hl = Math.hypot(w.x, w.z); if (hl < .5) continue;   // эта ось смотрит вверх — не она
+    const e = ext * hl; if (!best || e > best.e) best = { e, x: w.x / hl, z: w.z / hl } }
+  if (!best) return Math.atan2(CH.x - b.position.x, CH.z - b.position.z);
+  const s = (CH.x - b.position.x) * best.x + (CH.z - b.position.z) * best.z >= 0 ? 1 : -1; return Math.atan2(best.x * s, best.z * s);
+}
 function startDrag(t) {
-  const b = t.body, qy = new CANNON.Quaternion().setFromEuler(0, CH.yaw, 0), inv = qy.inverse();
-  const rel = inv.vmult(new CANNON.Vec3(b.position.x - CH.x, 0, b.position.z - CH.z));
-  t.dragRel = { x: rel.x, y: b.position.y - CH.y, z: rel.z, q: inv.mult(b.quaternion) };
+  const b = t.body, a = dragCourse(t), rest = dqy(a).inverse().mult(b.quaternion), L = t.local;
+  let u0 = Infinity, u1 = -Infinity, y0 = Infinity;              // габариты в курсе вещи: u — вдоль (к Кирью), y — низ
+  for (const x of [L.min.x, L.max.x]) for (const y of [L.min.y, L.max.y]) for (const z of [L.min.z, L.max.z]) { const p = rest.vmult(new CANNON.Vec3(x, y, z)); u0 = Math.min(u0, p.z); u1 = Math.max(u1, p.z); y0 = Math.min(y0, p.y) }
+  const ux = Math.sin(a), uz = Math.cos(a), len = u1 - u0, yb = b.position.y + y0, N = { x: b.position.x + ux * u1, z: b.position.z + uz * u1, y: yb };
+  const trail = []; for (let k = 0; k <= 8; k++) { const s = len * k / 8; trail.push({ x: N.x - ux * (len - s), z: N.z - uz * (len - s), y: yb }) }   // тропа — пока сама вещь
+  t.drag = { rest, u0, u1, len, bot: -y0, hN: Math.max(.25, Math.min(.55, Math.hypot(N.x - CH.x, N.z - CH.z))), trail, pose: null };
   t.held = true; CH.held = t; CH.drag = true; t.hinted = true; CH.grip = null; CH.up = 0; CH.upW = 0; CH.upAsk = 0;
   b.type = CANNON.Body.KINEMATIC; b.collisionResponse = true; b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0); b.updateMassProperties();   // толкает мелочь на пути
+  t.drag.pose = dragSolve(t, CH.x, CH.z, CH.y) || { x: b.position.x, y: b.position.y, z: b.position.z, q: b.quaternion.clone(), N, trail, p: 0 };
   CH.swing = 0; haptic('medium'); toast('Тащу волоком: ' + TYPES[t.type].name.toLowerCase(), 0);
 }
-function dragAt(t, x, y, z, yaw) {
-  const qy = new CANNON.Quaternion().setFromEuler(0, yaw, 0), R = t.dragRel, p = qy.vmult(new CANNON.Vec3(R.x, 0, R.z));
-  return { x: x + p.x, y: y + R.y, z: z + p.z, q: qy.mult(R.q) };
-}
-function dragFree(t, x, y, z, yaw) {                             // под всей вещью — тот же уровень пола, что под Кирью, и никаких стенок
-  const P = dragAt(t, x, y, z, yaw), L = t.local, m = .04;
-  for (const lx of [L.min.x + m, 0, L.max.x - m]) for (const lz of [L.min.z + m, 0, L.max.z - m]) {
-    const w = P.q.vmult(new CANNON.Vec3(lx, L.min.y, lz)), px = P.x + w.x, pz = P.z + w.z, h = groundAt(px, pz, y);
-    if (h === null || Math.abs(h - y) > .03 || kitHit(px, pz, y + .05)) return false;
-  }
-  return true;
+function dragSolve(t, kx, kz, ky) {                              // где будет вещь, если Кирью встанет в (kx, kz); null — так нельзя (dragSolve.why — почему)
+  const D = t.drag, T0 = (D.pose && D.pose.trail) || D.trail, no = w => (dragSolve.why = w, null);
+  if (ky === undefined) { const g = groundAt(kx, kz, CH.y); ky = g === null ? CH.y : g }
+  const last = T0[T0.length - 1]; let dx = last.x - kx, dz = last.z - kz, l = Math.hypot(dx, dz); if (l < 1e-4) { dx = T0[T0.length - 1].x - T0[0].x; dz = T0[T0.length - 1].z - T0[0].z; l = Math.hypot(dx, dz) || 1 }
+  const nx = kx + dx / l * D.hN, nz = kz + dz / l * D.hN, gn = groundAt(nx, nz, ky + .3), N = { x: nx, z: nz, y: gn === null ? ky : gn };   // сцепка: ближний край у рук
+  let tr = T0.map(p => ({ ...p }));
+  const prev = tr[tr.length - 2] || tr[0], ax = last.x - prev.x, az = last.z - prev.z, push = (N.x - last.x) * ax + (N.z - last.z) * az < -1e-6 && Math.hypot(ax, az) > 1e-6;
+  if (push) {                                                    // толкает: вся вещь едет назад вдоль себя, дальний край — на новую землю
+    const back = Math.hypot(N.x - last.x, N.z - last.z), f0 = tr[0], f1 = tr[1], fl = Math.hypot(f0.x - f1.x, f0.z - f1.z) || 1, ex = (f0.x - f1.x) / fl, ez = (f0.z - f1.z) / fl;
+    const x = f0.x + ex * back, z = f0.z + ez * back, h = groundAt(x, z, f0.y + .3);
+    if (h === null || Math.abs(h - f0.y) > DRAG_STEP || dragSolid(x, h + .1, z)) return no(1);   // впереди обрыв, ступенька или стенка
+    tr.unshift({ x, z, y: h }); tr.pop() }
+  if (Math.hypot(N.x - tr[tr.length - 1].x, N.z - tr[tr.length - 1].z) > .04 || !push) tr.push(N); else tr[tr.length - 1] = N;
+  let acc = 0, k = tr.length - 1;                                // дальний край — на длину вещи позади по тропе
+  for (; k > 0; k--) { const a = tr[k], b = tr[k - 1], sl = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z); if (acc + sl >= D.len) { const w = (D.len - acc) / sl; tr = [{ x: a.x + (b.x - a.x) * w, y: a.y + (b.y - a.y) * w, z: a.z + (b.z - a.z) * w }, ...tr.slice(k)]; break } acc += sl }
+  if (k === 0) { const a = tr[0], b = tr[1] || N, sl = Math.hypot(a.x - b.x, a.z - b.z) || 1, rest = D.len - acc;   // тропа короче вещи — продолжаем по прямой
+    tr[0] = { x: a.x + (a.x - b.x) / sl * rest, z: a.z + (a.z - b.z) / sl * rest, y: a.y } }
+  const F = tr[0], hx = N.x - F.x, hz = N.z - F.z, hl = Math.hypot(hx, hz);
+  if (hl < .05) return no(2);
+  let lift = 0; for (let i = 1; i < tr.length - 1; i++) { const p = tr[i], w = ((p.x - F.x) * hx + (p.z - F.z) * hz) / (hl * hl), cy = F.y + (N.y - F.y) * w; lift = Math.max(lift, p.y - cy) }   // на перегибе — приподнять, чтобы не врезалась
+  const a = Math.atan2(hx, hz), p = Math.atan2(N.y - F.y, hl), q = dqy(a).mult(new CANNON.Quaternion().setFromEuler(-p, 0, 0)).mult(D.rest);
+  const w = -D.u0 / D.len, nrm = q.vmult(D.rest.inverse().vmult(new CANNON.Vec3(0, 1, 0)));
+  const c = { x: F.x + hx * w + nrm.x * D.bot, y: F.y + (N.y - F.y) * w + lift + nrm.y * D.bot, z: F.z + hz * w + nrm.z * D.bot };
+  return { x: c.x, y: c.y, z: c.z, q, N, trail: tr, p };
 }
 function dragPose(t, dt) {
-  const b = t.body, P = dragAt(t, CH.x, CH.y, CH.z, CH.yaw), k = 1 / Math.max(dt, 1e-3);
+  const b = t.body, P = t.drag.pose, k = 1 / Math.max(dt, 1e-3);
   b.velocity.set((P.x - b.position.x) * k, 0, (P.z - b.position.z) * k);   // скорость — чтобы мелочь на пути отталкивалась, а не протыкалась
   b.position.set(P.x, P.y, P.z); b.quaternion.copy(P.q); b.angularVelocity.set(0, 0, 0);
-  // руки — за ближний край вещи, на высоте её верха (но не выше пояса и не у самой земли)
+  { const fx = P.N.x - CH.x, fz = P.N.z - CH.z, l = Math.hypot(fx, fz); if (l > 1e-3) CH.face.set(fx / l, 0, fz / l) }   // смотрит на вещь
+  // руки — за ближний край вещи, на высоте её верха (но не выше груди и не у самой земли)
   const c = Math.cos(CH.yaw), s = Math.sin(CH.yaw), n = itemPt(t), dx = n.x - CH.x, dz = n.z - CH.z, lx = dx * c - dz * s, lz = dx * s + dz * c;
   let top = -Infinity; for (const sx of [t.local.min.x, t.local.max.x]) for (const sz of [t.local.min.z, t.local.max.z]) for (const sy of [t.local.min.y, t.local.max.y]) top = Math.max(top, P.q.vmult(new CANNON.Vec3(sx, sy, sz)).y);
-  const gy = Math.max(.35, Math.min(.85, P.y + top - CH.y)), gz = Math.max(.25, Math.min(.55, lz)), gx = Math.max(-.15, Math.min(.15, lx));
+  const gy = Math.max(.35, Math.min(.95, P.y + top - CH.y)), gz = Math.max(.25, Math.min(.55, lz)), gx = Math.max(-.15, Math.min(.15, lx));
   CH.grip = [[gx - .2, gy, gz], [gx + .2, gy, gz]];
 }
 /* ---------- дом на сваях над участком: постоянная часть мира, одинаковая для всех участков ----------
@@ -1722,14 +1765,16 @@ const STEP_UP = .45;
 }                                           // на сколько можно шагнуть вверх-вниз (крутой пролёт круче обычного)
 function outerSurfaces(x, z) { const s = []; for (const r of SURF) if (inR(r, x, z)) s.push(r[4](x, z)); return s }
 function groundAt(x, z, yRef) {                                // на какой высоте стоять в точке; null — там пусто или не залезть
-  const s = outerSurfaces(x, z), a = cellAt(x, z); if (a >= 0) s.push(floorY(a)); if (!s.length) return null;
+  const s = outerSurfaces(x, z), a = cellAt(x, z); if (a >= 0) s.push(floorY(a), ...panSurf(x, z));   // в яме — дно и навесные панели
+  if (SHOP.revealed && inShopRoom(x, z) && yRef > SHOP.floor - 1 && yRef < SHOP.floor + 1.2) s.push(SHOP.floor);   // пол лавки
+  if (!s.length) return null;
   let best = -Infinity; for (const h of s) if (h <= yRef + STEP_UP && h > best) best = h;
   if (best > -Infinity) return best;
   const lo = Math.min(...s); return lo - yRef < BH + .1 ? lo : null;
 }
 const underHouse = () => CH.y > .3 && CH.y < HF - .3 && cellAt(CH.x, CH.z) < 0;   // под полом дома
 function outerHoldFree(x, y, z) {                              // держать предмет снаружи ямы: над лестницей, балконом, стенками, в доме
-  const s = outerSurfaces(x, z); if (!s.length || kitHit(x, z, y)) return false;
+  const s = outerSurfaces(x, z); if (!s.length || kitHit(x, z, y) || crHit(x, z, y)) return false;
   if (y > HF - .2 && !INSIDE.some(r => inR(r, x, z, .05))) return false;   // сквозь стены дома
   return s.some(h => y > h + .15);
 }
@@ -2360,7 +2405,8 @@ function stepChar(dt) {
   if (PH.on) dir.set(0, 0, 0);                                // телефон открыт — стоит на месте
   const m = Math.min(1, dir.length()); if (m > 0) dir.normalize(); CH.spd = m;
   if (CH.state === 'bag') { stepBag(dt, ix, iy); chP.position.set(CH.x, CH.y + .72, CH.z); chP.velocity.set(0, 0, 0); return }   // мешок: подходит, расстилает, сидит над ним
-  if (CH.state === 'ladder') { stepLadder(dt, PH.on ? 0 : iy); chP.position.set(CH.x, CH.y + .72, CH.z); chP.velocity.set(0, 0, 0); return }
+  if (CH.state === 'winch') { stepWinch(dt, ix, iy); chP.position.set(CH.x, CH.y + .72, CH.z); chP.velocity.set(0, 0, 0); return }
+  if (CH.state === 'ladder') { stepLadder(dt, PH.on ? 0 : iy, PH.on ? 0 : ix); chP.position.set(CH.x, CH.y + .72, CH.z); chP.velocity.set(0, 0, 0); return }
   const fl0 = groundAt(CH.x, CH.z, CH.y), fl = fl0 === null ? CH.y : fl0;   // яма, верх стенок, лестница, дом
   const p0x = CH.x, p0z = CH.z, p0y = CH.y;
   CH.moving = false;
@@ -2380,30 +2426,36 @@ function stepChar(dt) {
     if (m < .15) { if (CH.state !== 'walk') CH.state = 'walk'; CH.t = 0 }
     else {
       if (!CH.drag) CH.face.copy(dir);                          // волок: стоит лицом к вещи и тянет её за собой, пятясь или боком
-      const step = SPEED * m * dt * (CH.drag ? DRAG_SPEED : CH.held ? (TYPES[CH.held.type].mass > 1 ? .65 : .85) : 1); let blocked = null, push = null;
+      const step = SPEED * m * dt * (CH.drag ? DRAG_SPEED * (Math.abs(CH.held.drag.pose.p) > .2 ? .8 : 1) : CH.held ? (TYPES[CH.held.type].mass > 1 ? .65 : .85) : 1); let blocked = null, push = null;
       for (const ax of ['x', 'z']) {                           // по осям отдельно — вдоль стенки можно скользить
         const dv = dir[ax] * step; if (Math.abs(dv) < 1e-6) continue;
         const nx = ax === 'x' ? CH.x + dv : CH.x, nz = ax === 'z' ? CH.z + dv : CH.z, px = ax === 'x' ? nx + Math.sign(dv) * R : nx, pz = ax === 'z' ? nz + Math.sign(dv) * R : nz;
         const h = groundAt(px, pz, fl);
-        if (h === null || kitHit(px, pz, fl)) { if (Math.abs(dir[ax]) > .55) push = new THREE.Vector3(ax === 'x' ? Math.sign(dv) : 0, 0, ax === 'z' ? Math.sign(dv) : 0); continue }   // край мира, высокая стенка, стеллаж, ящик
+        if (h === null || kitHit(px, pz, fl) || crHit(px, pz, fl) || (shopHit(px, pz, fl) && !shopHit(CH.x, CH.z, fl))) { if (Math.abs(dir[ax]) > .55) push = new THREE.Vector3(ax === 'x' ? Math.sign(dv) : 0, 0, ax === 'z' ? Math.sign(dv) : 0); continue }   // край мира, высокая стенка, стеллаж, ящик   // застрял в добре лавки — выпускаем
+        if (!crRopeOk(nx, h, nz)) { if (!CR.ropeT) { CR.ropeT = 1; toast('Верёвки не хватает — опусти крюк ещё (у лебёдки)', 0) } continue } CR.ropeT = 0;
+        if (ladWall(CH.x, CH.z, px, pz, fl)) { if (Math.abs(dir[ax]) > .55) push = new THREE.Vector3(ax === 'x' ? Math.sign(dv) : 0, 0, ax === 'z' ? Math.sign(dv) : 0); continue }
+        const cl = panCeil(px, pz, h);                         // под низкую панель не пролезть — это как стенка высотой до её верха (можно залезть)
+        if (cl - h < PAN_MIN && Math.abs(h - fl) < STEP_UP) { if (Math.abs(dir[ax]) > .55) blocked = { h: cl + PAN.T, ad: new THREE.Vector3(ax === 'x' ? Math.sign(dv) : 0, 0, ax === 'z' ? Math.sign(dv) : 0) }; continue }
         if (Math.abs(h - fl) < STEP_UP) {
-          const HT = CH.held; if (CH.drag) { if (Math.abs(h - fl) > .03 || !dragFree(HT, nx, fl, nz, CH.yaw)) continue }   // волок — только по ровному
+          const HT = CH.held; if (CH.drag) { const P = dragSolve(HT, nx, nz); if (!P) continue; HT.drag.pose = P }   // волок: вещь едет следом по земле, где может
           else if (holdBlocks(HT)) { if (!holdFreeAt(HT, nx, h, nz, CH.yaw)) CH.upAsk = .3;   // впереди вещь не пройдёт — поднять над головой
-            if (!carryMoveOk(HT, CH.x, fl, CH.z, CH.yaw, nx, h, nz, CH.yaw)) continue }   // вещь в руках упёрлась — стоим
+            if (!carryMoveOk(HT, CH.x, fl, CH.z, CH.yaw, nx, h, nz, CH.yaw)) {   // вещь в руках упёрлась — стоим; но если впереди лестница, это всё равно «упёрся в неё» — полезет
+              if (Math.abs(dir[ax]) > .55) push = new THREE.Vector3(ax === 'x' ? Math.sign(dv) : 0, 0, ax === 'z' ? Math.sign(dv) : 0); continue } }
           CH.x = nx; CH.z = nz; CH.moving = true }
         else if (Math.abs(dir[ax]) > .55) blocked = { h, ad: new THREE.Vector3(ax === 'x' ? Math.sign(dv) : 0, 0, ax === 'z' ? Math.sign(dv) : 0) };
       }
       if (CH.drag) { blocked = null; push = null }                // с волоком не прыгают, не залезают и не лезут на лестницу
       const pad = blocked ? blocked.ad : push, lc = pad && ladFrom(pad);                  // упёрлись в лестницу (снизу) или в край над ней (сверху) — лезем
-      if (lc) { CH.lt = (CH.lt || 0) + dt; if (CH.lt > .2 && !CH.lmsg) { CH.lmsg = true; if (tryLadder(lc.s, lc.k, lc.from)) return } } else { CH.lt = 0; CH.lmsg = false }
+      if (lc) { CH.lt = (CH.lt || 0) + dt; if (CH.lt > .2 && !CH.lmsg) { CH.lmsg = true; if (tryLadder(lc.C, lc.from)) return } } else { CH.lt = 0; CH.lmsg = false }
       const kind = !lc && blocked && fl < .05 && blocked.h < .05 ? (blocked.h < fl ? 'edge' : blocked.h - fl < BH + .05 ? 'wall' : null) : null;   // прыгать и залезать — только в яме и на верх стенок
       if (kind) {
         if (CH.state !== kind) { CH.state = kind; CH.t = 0 }
         CH.t += dt; CH.face.copy(blocked.ad);
         if (CH.t > (kind === 'edge' ? .55 : .6)) {              // всё ещё держим джойстик к краю — прыгаем
           const ad = blocked.ad, x1 = CH.x + ad.x * (2 * R + .2), z1 = CH.z + ad.z * (2 * R + .2);
+          if (shopHit(x1, z1, blocked.h) || shopHit(x1 + ad.x * R, z1 + ad.z * R, blocked.h)) { CH.state = 'walk'; CH.t = 0 } else {
           CH.anim = { kind: kind === 'edge' ? 'down' : 'climb', t: 0, dur: kind === 'edge' ? .35 + .07 * Math.min(4, (fl - blocked.h) / BH) : .62, x0: CH.x, z0: CH.z, y0: CH.y, x1, z1, y1: blocked.h };
-          CH.state = 'jump';
+          CH.state = 'jump'; }   // в бочки и кувшины лавки не прыгает
         }
       } else if (CH.state !== 'walk') { CH.state = 'walk'; CH.t = 0 }
     }
@@ -2416,14 +2468,15 @@ function drawChar(dt, now) {
   chG.position.set(CH.x, CH.state === 'ladder' ? CH.yd : CH.y, CH.z);
   let dy = Math.atan2(CH.face.x, CH.face.z) - CH.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); let st = dy * Math.min(1, dt * 10);
   const HT = CH.held;                                           // с вещью в руках не разворачивается сквозь стенку: поворачивает, насколько пускает
-  if (HT && CH.drag && Math.abs(st) > 1e-4) { let ok = false; for (const f of [1, .5, .25]) if (dragFree(HT, CH.x, CH.y, CH.z, CH.yaw + st * f)) { st *= f; ok = true; break } if (!ok) st = 0 }
+  if (HT && CH.drag) { }                                     // волок: вещь — прицеп, повороту Кирью не мешает
   else if (holdBlocks(HT) && CH.state === 'walk' && Math.abs(st) > 1e-4) { let ok = false;
     if (!holdFreeAt(HT, CH.x, CH.y, CH.z, CH.yaw + st)) CH.upAsk = .3;
     for (const f of [1, .5, .25, .1]) if (carryMoveOk(HT, CH.x, CH.y, CH.z, CH.yaw, CH.x, CH.y, CH.z, CH.yaw + st * f)) { st *= f; ok = true; break }
     if (!ok) st = 0 }
   CH.yaw += st; chG.rotation.y = CH.yaw; if (CH.held) carryPose(CH.held, dt);   // вещь — за телом в этом же кадре, руки — на неё
   CH.swing = Math.max(0, CH.swing - dt); CH.land = Math.max(0, CH.land - dt);
-  KIRYU.update(dt, { state: CH.state === 'bag' ? 'walk' : CH.state, moving: CH.moving, bag: bagPoseNow(), bagBack: BAG.back ? bagFill() / 6 : null, speed: CH.spd || 0, anim: CH.anim, swing: CH.swing, land: CH.land, carry: !!CH.held, grip: CH.held && CH.grip && CH.state !== 'ladder' && CH.state !== 'jump' && CH.state !== 'fall' ? CH.grip : null, lad: CH.state === 'ladder' ? CH.lad.pose : null, sideLad: CH.state === 'ladder' && !!CH.lad.carry, phone: PH.k > 0 ? Math.min(1, PH.k * 1.7) ** 2 * (3 - 2 * Math.min(1, PH.k * 1.7)) : 0 });
+  KIRYU.update(dt, { state: CH.state === 'bag' || CH.state === 'winch' ? 'walk' : CH.state, moving: CH.moving, bag: bagPoseNow(), bagBack: BAG.back ? bagFill() / 6 : null, speed: CH.spd || 0, anim: CH.anim, swing: CH.swing, land: CH.land, carry: !!CH.held || CH.state === 'winch', grip: CH.state === 'winch' ? CR.grip : CH.held && CH.grip && CH.state !== 'ladder' && CH.state !== 'jump' && CH.state !== 'fall' ? CH.grip : null, lad: CH.state === 'ladder' ? CH.lad.pose : null, sideLad: CH.state === 'ladder' && CH.lad.carry === 'ladder', duck: panDuck(dt), phone: PH.k > 0 ? Math.min(1, PH.k * 1.7) ** 2 * (3 - 2 * Math.min(1, PH.k * 1.7)) : 0 });
+  panSideShow();
 }
 
 /* ---------- 3D-иконки инструментов: маленькие лоуполи-модели, рисуются отдельной камерой в пиксельный холст ----------
@@ -2530,12 +2583,12 @@ function mergeStatic(g) {
 let STALL = null;
 function shadeStall() {                                        // свет по деталям лавки: ближе к фонарю — ярче
   const u = STALL.userData, col = STALL.geometry.attributes.color, a = col.array;
-  const br = u.centers.map(c => Math.min(1.7, .07 + 2.5 * lightAt(c.x, c.y, c.z)));
+  const br = u.centers.map(c => Math.min(1.7, .45 + 2.5 * lightAt(c.x, c.y, c.z)));   // в шатре не бывает совсем темно
   for (let v = 0; v < u.pid.length; v++) { const b = br[u.pid[v]]; a[v * 3] = u.base[v * 3] * b; a[v * 3 + 1] = u.base[v * 3 + 1] * b; a[v * 3 + 2] = u.base[v * 3 + 2] * b }
   col.needsUpdate = true;
 }
 function buildStall() {
-  const F0 = SHOP.floor, F = F0 + .06, C = SHOP.ceil, X0 = SHOP.i0, X1 = SHOP.i1, ZB = 0, ZF = PIT0;
+  const F0 = SHOP.floor, F = F0 + .06, C = SHOP.ceil, CD = SHOP.door + .34, X0 = SHOP.i0, X1 = SHOP.i1, ZB = 0, ZF = PIT0;   // CD — верх драпировки у входа: её низ — на 2.5 блока
   const g = new THREE.Group(); shopG.add(g);
   const pp = (geo, c, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, typeof c === 'number' ? M(c) : c); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m };
   const Bx = (w, h, d) => new THREE.BoxGeometry(w, h, d), Cy = (r0, r1, h, s = 8, open = false) => new THREE.CylinderGeometry(r0, r1, h, s, 1, open);
@@ -2549,21 +2602,22 @@ function buildStall() {
   for (const x of [X0 + .1, X1 - .1]) {
     pole(V3(x, F, ZB + .25), V3(x, C - .05, ZF - .12), .036, 0x6a4628); pole(V3(x, F, ZF - .12), V3(x, C - .05, ZB + .25), .036, 0x5e3e22);
     pp(new THREE.TorusGeometry(.05, .02, 4, 8), 0xc9a86a, x, (F + C - .05) / 2, (ZB + ZF + .13) / 2, 0, Math.PI / 2, 0) }
-  pole(V3(X0, C - .05, ZF - .12), V3(X1, C - .05, ZF - .12), .044, 0x5e3e22);
+  pole(V3(X0, CD - .05, ZF - .12), V3(X1, CD - .05, ZF - .12), .044, 0x5e3e22);   // перекладина над входом
+  pp(Bx(X1 - X0, C - CD + .06, .03), 0x5a1820, (X0 + X1) / 2, (C + CD) / 2, ZF - .1);   // полог над перекладиной до потолка
   pole(V3(X0, C - .08, ZB + .25), V3(X1, C - .08, ZB + .25), .036, 0x5e3e22);
   // драпировка спереди: фестоны трёх цветов, золотая кайма, кисти. Над торговцем проём, края подвязаны —
   // камера смотрит сверху наискосок, и сплошной подзор закрыл бы ему голову
   const cloth = [0x8e2430, 0x4e2a5e, 0xb07a1e], gold = 0xd2a03a, GAP0 = MERCH.x + .1, GAP1 = MERCH.x + 1;
-  pp(Bx(X1 - X0, .05, .035), gold, (X0 + X1) / 2, C - .05, ZF - .085);
+  pp(Bx(X1 - X0, .05, .035), gold, (X0 + X1) / 2, CD - .05, ZF - .085);
   let ci = 0;
   for (const [a, b, n] of [[X0, GAP0, 4], [GAP1, X1, 3]]) { const pw = (b - a) / n;
     for (let k = 0; k < n; k++, ci++) { const x0 = a + k * pw, cc = cloth[ci % 3];
-      for (let q = 0; q < 3; q++) { const w = pw / 3, hh = q === 1 ? .25 : .18; pp(Bx(w + .003, hh, .022), cc, x0 + w * (q + .5), C - .07 - hh / 2, ZF - .075 + (q === 1 ? .006 : 0)) }
-      pp(Bx(pw / 3, .028, .026), gold, x0 + pw / 2, C - .306, ZF - .066);
-      if (k) { pp(Cy(.024, 0, .075, 5), gold, x0, C - .3, ZF - .068); pp(Bx(.022, .022, .022), 0xf0c860, x0, C - .255, ZF - .068) } }
+      for (let q = 0; q < 3; q++) { const w = pw / 3, hh = q === 1 ? .25 : .18; pp(Bx(w + .003, hh, .022), cc, x0 + w * (q + .5), CD - .07 - hh / 2, ZF - .075 + (q === 1 ? .006 : 0)) }
+      pp(Bx(pw / 3, .028, .026), gold, x0 + pw / 2, CD - .306, ZF - .066);
+      if (k) { pp(Cy(.024, 0, .075, 5), gold, x0, CD - .3, ZF - .068); pp(Bx(.022, .022, .022), 0xf0c860, x0, CD - .255, ZF - .068) } }
     const tx = a === X0 ? b : a, sx = a === X0 ? -1 : 1, tc = cloth[(ci + 1) % 3];      // подвязанный хвост у проёма
-    pp(Bx(.11, .2, .03), tc, tx + sx * .055, C - .17, ZF - .07); pp(Bx(.07, .2, .03), tc, tx + sx * .05, C - .37, ZF - .07, 0, 0, sx * .12);
-    pp(Bx(.09, .025, .04), gold, tx + sx * .05, C - .27, ZF - .068); pp(Cy(.026, 0, .08, 5), gold, tx + sx * .07, C - .32, ZF - .062) }
+    pp(Bx(.11, .2, .03), tc, tx + sx * .055, CD - .17, ZF - .07); pp(Bx(.07, .2, .03), tc, tx + sx * .05, CD - .3, ZF - .07, 0, 0, sx * .12);
+    pp(Bx(.09, .025, .04), gold, tx + sx * .05, CD - .27, ZF - .068); pp(Cy(.026, 0, .08, 5), gold, tx + sx * .07, CD - .32, ZF - .062) }
   // ковёр на задней стене — рельефное полотно со складками и узором
   { const cols = 14, rows = 18, x0 = 3.95, x1 = X1 - .12, y0 = F + .12, y1 = C - .16, w = (x1 - x0) / cols, h = (y1 - y0) / rows;
     const pal = { k: 0x3a1418, r: 0x8e2a26, R: 0xa83a2c, o: 0xd98a3a, b: 0x33507a, y: 0xe2c26a };
@@ -2579,17 +2633,17 @@ function buildStall() {
     pole(V3(x0 - .06, y1 + .03, ZB + .06), V3(x1 + .06, y1 + .03, ZB + .06), .022, 0x4a3018);
     for (let c = 0; c <= cols; c += 2) pp(Bx(.012, .05, .012), 0xe2c26a, x0 + c * w, y0 - .025, zf(x0 + c * w));   // бахрома
   }
-  // огромная плетёная корзина: стойки, плетёные ряды, толстый обод, внутри — уже наброшенный мусор
-  { const bx = BASKET.x, bz = BASKET.z, R0 = BASKET.r * .84, R1 = BASKET.r, H = BASKET.h;
-    for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2; pole(V3(bx + Math.cos(a) * R0, F + .02, bz + Math.sin(a) * R0), V3(bx + Math.cos(a) * R1, F + H, bz + Math.sin(a) * R1), .014, 0x7a5528) }
-    for (let r = 0; r < 7; r++) { const y = F + .05 + r * (H - .09) / 6, rr = R0 + (R1 - R0) * (y - F) / H, n = 22, sl = 2 * Math.PI * rr / n;
-      for (let k = 0; k < n; k++) { const a = (k + (r % 2) * .5) / n * Math.PI * 2, out = (k + r) % 2 ? .012 : -.004;
-        pp(Bx(sl * 1.06, .074, .028), (k + r) % 2 ? 0xc49558 : 0xa27438, bx + Math.cos(a) * (rr + out), y, bz + Math.sin(a) * (rr + out), 0, -(a + Math.PI / 2), 0) } }
-    pp(new THREE.TorusGeometry(R1 + .005, .046, 5, 22), 0x8a5e2c, bx, F + H, bz, Math.PI / 2, 0, 0);
-    const inner = new THREE.CylinderGeometry(R1 - .035, R0 - .03, H - .03, 14, 1, true); inner.scale(-1, 1, 1);   // внутренняя стенка (вывернута)
-    pp(inner, 0x2e1c0e, bx, F + H / 2 + .01, bz); pp(new THREE.CircleGeometry(R0 - .03, 14), 0x24160a, bx, F + .03, bz, -Math.PI / 2);
-    pp(Cy(.15, .15, .3, 10), 0xa8383a, bx - .14, F + H - .06, bz + .04, .35, 0, .25); pp(Cy(.153, .153, .09, 10, true), 0xe8d3a0, bx - .14, F + H - .06, bz + .04, .35, 0, .25);
-    pp(Cy(.075, .075, .82, 9), 0x5f7f9e, bx + .1, F + H - .02, bz - .1, .9, .6, 0);
+  // ковёр продажи на полу: что на него положат — торговец посмотрит (без надписей — восточный узор, кайма, бахрома)
+  { const cols = 15, rows = 18, x0 = SALE.x0, x1 = SALE.x1, z0 = SALE.z0, z1 = SALE.z1, w = (x1 - x0) / cols, h = (z1 - z0) / rows, y = F0 + .066;   // поверх настила
+    const pal = { k: 0x2a1416, r: 0x7e2226, R: 0x9a3226, o: 0xc8782e, b: 0x2c466e, y: 0xd8b860, g: 0x3c5a3a };
+    const pat = (c, r) => { const e = Math.min(c, r, cols - 1 - c, rows - 1 - r); if (e === 0) return 'k'; if (e === 1) return 'y'; if (e === 2) return (c + r) % 2 ? 'b' : 'R';
+      const dx = Math.abs(c - (cols - 1) / 2), dz = Math.abs(r - (rows - 1) / 2), dd = dx * 1.1 + dz; return dd < 1.6 ? 'y' : dd < 3 ? 'b' : dd < 4.2 ? 'o' : (c + r) % 4 === 0 ? 'g' : 'r' };
+    const pos = [], colA = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const xa = x0 + c * w, xb = xa + w, za = z0 + r * h, zb = za + h, cc = new THREE.Color(pal[pat(c, r)]);
+      for (const v of [[xa, y, za], [xa, y, zb], [xb, y, zb], [xa, y, za], [xb, y, zb], [xb, y, za]]) { pos.push(...v); colA.push(cc.r, cc.g, cc.b) } }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3)); geo.computeVertexNormals();
+    g.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide })));
+    for (let c = 0; c <= cols; c += 1) for (const zz of [z0 - .03, z1 + .03]) pp(Bx(.012, .006, .05), 0xe2c26a, x0 + c * w, F0 + .068, zz);   // бахрома по коротким краям
   }
   // слева: бочка, кувшины, мешки со специями
   { const barrel = (x, z, s) => { pp(LA([[0, 0], [.17 * s, 0], [.19 * s, .06 * s], [.205 * s, .2 * s], [.19 * s, .34 * s], [.17 * s, .4 * s], [0, .4 * s]], 12), 0x7a4a26, x, F, z);
@@ -2606,11 +2660,11 @@ function buildStall() {
   // справа у стены: свёрнутые ковры и ящики
   { const roll = (x, z, c, tilt) => { pp(Cy(.085, .085, 1.05, 10), c, x, F + .5, z, 0, 0, tilt);
       for (const t of [-.38, 0, .38]) pp(Cy(.088, .088, .05, 10), 0xd2a03a, x - Math.sin(tilt) * t * -1, F + .5 + t * Math.cos(tilt), z, 0, 0, tilt) };
-    roll(5.6, .16, 0x7a2a3a, -.12); roll(5.42, .13, 0x2e4a6e, -.05); roll(5.68, .44, 0x8a6a2a, -.2);
+    roll(5.78, .16, 0x7a2a3a, -.12); roll(5.9, .13, 0x2e4a6e, -.05); roll(5.8, .44, 0x8a6a2a, -.2);   // у правого края, за ковром продажи
     const crate = (x, y, z, s) => { pp(Bx(.36 * s, .32 * s, .36 * s), 0x8a7458, x, y + .16 * s, z);
       for (const yy of [.05, .27]) pp(Bx(.37 * s, .045 * s, .37 * s), 0x5e4c36, x, y + yy * s, z);
       pp(Bx(.4 * s, .045 * s, .02), 0x6e5a40, x, y + .16 * s, z + .185 * s, 0, 0, .7) };
-    crate(4.35, F, .32, 1); crate(4.38, F + .32, .3, .8); crate(3.75, F, .2, .9);
+    crate(3.95, F, .3, 1); crate(3.97, F + .32, .28, .8); crate(3.6, F, .22, .9);   // за торговцем, левее ковра
   }
   // медный поднос с чайником и пиалами под фонарём, по правую руку торговца
   { const tx = MERCH.x - .67, tz = ZF - .25;
@@ -2621,11 +2675,12 @@ function buildStall() {
     for (const [dx, dz] of [[.08, .07], [-.03, .1]]) pp(Cy(.025, .02, .035, 8), 0x2f8a8a, tx + dx, F + .036, tz + dz);
   }
   // гирлянда сушёного перца
-  { const x = 2.75; pole(V3(x, C - .1, ZF - .14), V3(x, C - .62, ZF - .14), .006, 0x3a2618);
-    for (let k = 0; k < 7; k++) pp(new THREE.ConeGeometry(.024, .085, 5), k % 3 === 2 ? 0x8a3a18 : 0xb8261c, x + (k % 2 ? .022 : -.022), C - .17 - k * .065, ZF - .14, Math.PI, 0, (k % 2 ? -1 : 1) * .5) }
+  { const x = 2.75; pole(V3(x, CD - .1, ZF - .14), V3(x, CD - .62, ZF - .14), .006, 0x3a2618);
+    for (let k = 0; k < 7; k++) pp(new THREE.ConeGeometry(.024, .085, 5), k % 3 === 2 ? 0x8a3a18 : 0xb8261c, x + (k % 2 ? .022 : -.022), CD - .17 - k * .065, ZF - .14, Math.PI, 0, (k % 2 ? -1 : 1) * .5) }
   // фонарь на цепи — главный свет лавки
-  SHOP.lamp = V3(MERCH.x - .3, C - .48, ZF - .16);            // левее торговца, чтобы не закрывать его
-  { const L = SHOP.lamp, brass = 0xb8862e, nk = Math.round((C - .07 - (L.y + .19)) / .05);
+  SHOP.lamp = V3(MERCH.x - .3, SHOP.door - .3, ZF - .16);    // левее торговца, чтобы не закрывать его; на цепи с потолка
+  SHOP.lamps = [SHOP.lamp, V3(4.95, SHOP.door - .35, .95), V3(2.55, SHOP.door - .45, .55)];   // ещё два: над ковром продажи и над добром слева — в лавке светло
+  for (const L of SHOP.lamps) { const brass = 0xb8862e, nk = Math.round((C - .07 - (L.y + .19)) / .05);
     for (let k = 0; k <= nk; k++) pp(new THREE.TorusGeometry(.02, .006, 4, 6), 0x3a3634, L.x, C - .07 - k * .05, L.z, 0, k % 2 ? Math.PI / 2 : 0, 0);
     pp(Cy(.07, .09, .025, 8), brass, L.x, L.y - .11, L.z); pp(new THREE.ConeGeometry(.095, .08, 8), brass, L.x, L.y + .12, L.z);
     pp(new THREE.TorusGeometry(.03, .008, 4, 8), brass, L.x, L.y + .17, L.z);
@@ -2641,6 +2696,10 @@ function buildStall() {
 buildStall();
 const merBase = new Map();
 function revealShop() { SHOP.revealed = true; lightDirty = true; setTimeout(() => toast('…лавка? Под землёй?!', 2), 500) }
+const SHOP_SOLID = [[2.0, 3.28, 0, 1.95, 1.6], [3.42, 4.12, 1.02, 1.8, 1.3], [3.4, 4.18, 0, .52, 1.2], [5.64, 6.05, 0, .62, 1.3]];   // где внутри стоит добро: бочки, мешки, поднос, торговец, ящики, ковры — не пройти
+const inShopRoom = (x, z, m = 0) => x > SHOP.i0 + m && x < SHOP.i1 - m && z > .05 + m && z < PIT0;
+const shopHit = (x, z, y) => SHOP.revealed && inShopRoom(x, z) && SHOP_SOLID.some(([x0, x1, z0, z1, h]) => x > x0 && x < x1 && z > z0 && z < z1 && y < SHOP.floor + h);
+const inSale = p => p.x > SALE.x0 - .05 && p.x < SALE.x1 + .05 && p.z > SALE.z0 - .05 && p.z < SALE.z1 + .05 && p.y > SHOP.floor - .2 && p.y < SHOP.floor + 1.4;
 function nearShop() { return SHOP.revealed && CH.x > SHOP.i0 - .2 && CH.x < SHOP.i1 + .2 && CH.z < PIT0 + 1.3 && Math.abs(CH.y - SHOP.floor) < 1 }
 
 /* ---------- лишайник, мох и гнёзда червей на стенках ----------
@@ -2793,6 +2852,8 @@ function fillTin(s) {                                           // пустая 
    лестница — предмет высотой в блок. С ней в руках тап по грани декоративной стенки (левая — грани +x блоков i=1, правая — грани +z блоков j=1)
    вешает её на этот блок; перчаткой снимается обратно в руки. Вылезти из ямы можно, только если лестница висит на каждом блоке от дна клетки до верха.
    ступенька U — на высоте (U − ½)·S, S = BH/3: три ступеньки на блок. На лестнице Кирью стоит в LAD.OFF от стенки, лицом к ней.
+   у панелей (этап 2): с края панели лестницу можно подвесить вниз (снаружи, цепочкой до дна или до другой панели) и поставить вверх (стоя на панели);
+   лезут по ним без смены камеры, вылезают на панель/в соседнюю клетку, внизу сходят на дно или панель, а если там пусто — срываются.
    на верху левой стенки — стартовый набор: стеллаж с 4 лестницами и ящик с фонарём; на каждом новом участке — заново */
 const LAD = { S: BH / 3, OFF: .45, STAND: .065, UP: 2.8, DN: 3.6, hint: false };
 const LADS = new Map();                                          // 'L3,2' -> повешенная лестница (запись в trash с t.mounted, без физики)
@@ -2801,41 +2862,136 @@ const ladFace = (s, k, z) => s === 'L' ? faceFrame(1, k, z, 0) : faceFrame(k, 1,
 const sm01 = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
 function ladCol(s, k) {                                         // колонна стенки: нормаль в яму, направление вбок, клетка ямы перед ней, точка в h от стенки
   const L = s === 'L';
-  return { s, k, n: L ? V3(1, 0, 0) : V3(0, 0, 1), t: L ? V3(0, 0, 1) : V3(1, 0, 0), a: isAct(L ? PIT0 : k, L ? k : PIT0), at: h => L ? [PIT0 + h, k + .5] : [k + .5, PIT0 + h] };
+  return { id: s + k, kind: 'W', s, k, px: L ? PIT0 : k + .5, pz: L ? k + .5 : PIT0, n: L ? V3(1, 0, 0) : V3(0, 0, 1), t: L ? V3(0, 0, 1) : V3(1, 0, 0), a: isAct(L ? PIT0 : k, L ? k : PIT0), at: h => L ? [PIT0 + h, k + .5] : [k + .5, PIT0 + h] };
+}
+/* колонна — вертикаль, где висят лестницы. У стенки: 'L3' / 'R4'. У панели (этап 2): 'H<i>_<j>_<z>_<e>' — висит вниз с края панели (i,j,z) в сторону e,
+   Кирью лезет снаружи, сверху выходит на панель; 'S<i>_<j>_<z>_<e>' — стоит на панели у её края e, Кирью лезет с панели, сверху выходит в соседнюю клетку.
+   Блок z колонны — лестница от −z·BH до −(z+1)·BH. Ключ в LADS: id колонны + ',' + z. n — от плоскости лестницы к тому, кто лезет; px,pz — середина плоскости */
+const LAD_E = [[1, 0], [-1, 0], [0, 1], [0, -1]], COLS = new Map();
+function colById(id) {
+  let C = COLS.get(id); if (C) return C;
+  if (id[0] === 'L' || id[0] === 'R') { C = ladCol(id[0], +id.slice(1)) }
+  else { const [i, j, z, e] = id.slice(1).split('_').map(Number), [ex, ez] = LAD_E[e], H = id[0] === 'H', n = H ? V3(ex, 0, ez) : V3(-ex, 0, -ez), px = i + .5 + ex * .5, pz = j + .5 + ez * .5;
+    C = { id, kind: id[0], i, j, za: z, e, n, t: V3(Math.abs(ez), 0, Math.abs(ex)), a: H ? isAct(i + ex, j + ez) : isAct(i, j), px, pz, at: h => [px + n.x * h, pz + n.z * h] } }
+  COLS.set(id, C); return C;
+}
+const freeId = (kind, i, j, z, e) => kind + i + '_' + j + '_' + z + '_' + e;
+const segHas = (C, z) => LADS.has(C.id + ',' + z);
+const runTop = (C, z) => { while (z > 0 && segHas(C, z - 1)) z--; return z };          // верхний блок цепочки, в которой блок z
+const runBot = (C, z) => { while (segHas(C, z + 1)) z++; return z };                  // нижний
+function segPose(C, z) {                                         // где висит лестница блока z колонны: центр плоскости, нормаль, ось вбок, положение и поворот модели
+  if (C.kind === 'W') { const F = ladFace(C.s, C.k, z); return { c: F.c, n: F.n, u: F.u, p: F.c.clone().addScaledVector(F.n, LAD.STAND), q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V3(0, 1, 0), F.n, F.u)) } }
+  const c = V3(C.px, -(z + .5) * BH, C.pz), u = V3(0, 1, 0).cross(C.n);
+  return { c, n: C.n, u, p: c.clone().addScaledVector(C.n, .035), q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V3(0, 1, 0), C.n, u)) };
+}
+function ladExitY(C, zt) {                                       // куда вылезти над верхним блоком zt: поверхность за плоскостью на высоте −zt·BH (или null)
+  const [x, z] = C.at(-.42), y = -zt * BH, g = groundAt(x, z, y + .3); return g !== null && Math.abs(g - y) < .06 ? g : null;
+}
+function ladBaseOk(C, zb) {                                      // есть на чём встать под лестницей: дно клетки или панель в слое zb
+  if (C.a < 0) return false; const [i, j] = ACT[C.a]; return d[C.a] === zb || PANELS.has(panKey(i, j, zb));
+}
+function ladRun(C, zr) {                                         // цепочка, где блок zr: верх/низ, ступеньки, есть ли выход сверху и опора снизу
+  const zt = runTop(C, zr), zb = runBot(C, zr) + 1, ex = ladExitY(C, zt) !== null, uBot = -3 * zb + 1;
+  return { zt, zb, ex, base: ladBaseOk(C, zb), uBot, uOv: -3 * zt - 3, uMax: ex ? null : Math.max(uBot, -3 * zt - 4) };
 }
 function ladReach(F) { const dy = F.c.y - CH.y; return dy > -1 && dy < 1.45 && Math.hypot(F.c.x - CH.x, F.c.z - CH.z) < .95 }
-const LAD_WHY = { no: 'Лестницу — только на стенку ямы', shop: 'На лавку торговца лестницу не повесить', busy: 'Тут уже висит лестница', far: 'Не дотянуться — подойди ближе' };
+const LAD_WHY = { panel: 'Мешает панель — лестница легла бы сквозь неё', no: 'Лестницу — только на стенку ямы', shop: 'На лавку торговца лестницу не повесить', busy: 'Тут уже висит лестница', far: 'Не дотянуться — подойди ближе' };
 function ladOk(s, k, z) {                                        // '' — можно повесить; иначе причина
   if (k < PIT0 || k >= PIT1 || z < 0) return 'no';
   const i = s === 'L' ? 1 : k, j = s === 'L' ? k : 1, a = ladCol(s, k).a;
   if (inShop(i, j, z)) return 'shop';
   if (!hasB(i, j, z) || a < 0 || d[a] <= z) return 'no';
   if (LADS.has(ladKey(s, k, z))) return 'busy';
+  if (PANELS.has(s === 'L' ? panKey(PIT0, k, z) : panKey(k, PIT0, z))) return 'panel';
   return ladReach(ladFace(s, k, z)) ? '' : 'far';
 }
-function mountLadder(s, k, z, quiet) {
-  const key = ladKey(s, k, z); if (LADS.has(key)) return null;
-  const F = ladFace(s, k, z), t = makeTrash('ladder', 0, 0, 0, 0, -1), br = M(0x3a3f45);
-  for (const x of [-1, 1]) for (const zz of [-1, 1]) {            // железные скобы до стенки
+function mountLadder(s, k, z, quiet) { return mountSeg(ladCol(s, k), z, quiet) }
+function mountSeg(C, z, quiet) {
+  const key = C.id + ',' + z; if (LADS.has(key)) return null;
+  const P = segPose(C, z), t = makeTrash('ladder', 0, 0, 0, 0, -1), br = M(0x3a3f45), W = C.kind === 'W';
+  if (W) for (const x of [-1, 1]) for (const zz of [-1, 1]) {     // железные скобы до стенки
     const m = new THREE.Mesh(new THREE.BoxGeometry(.05, LAD.STAND, .045), br); m.position.set(x * (BH / 2 - .1), -LAD.STAND / 2, zz * .2);
     m.castShadow = m.receiveShadow = true; m.userData.t = t; t.g.add(m) }
-  t.g.position.copy(F.c).addScaledVector(F.n, LAD.STAND);
-  t.g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V3(0, 1, 0), F.n, F.u)); t.g.updateMatrixWorld(true);
-  Object.assign(t, { active: true, mounted: key, ls: s, lk: k, lz: z }); LADS.set(key, t);
-  if (!quiet) { const sp = SPOTS.find(q => q.i === F.i && q.j === F.j && q.z === z && q.F.f === F.f);   // повесили поверх червей — гнездо пропадает
+  else if (C.kind === 'H' && z === C.za) for (const zz of [-1, 1]) {   // висит с края панели: два крюка за край
+    const m = new THREE.Mesh(new THREE.BoxGeometry(.06, .05, .045), br); m.position.set(BH / 2 + .01, -.02, zz * .2); m.castShadow = true; m.userData.t = t; t.g.add(m) }
+  t.g.position.copy(P.p); t.g.quaternion.copy(P.q); t.g.updateMatrixWorld(true);
+  Object.assign(t, { active: true, mounted: key, lc: C.id, lz: z }, W ? { ls: C.s, lk: C.k } : {}); LADS.set(key, t);
+  if (W && !quiet) { const F = ladFace(C.s, C.k, z); const sp = SPOTS.find(q => q.i === F.i && q.j === F.j && q.z === z && q.F.f === F.f);   // повесили поверх червей — гнездо пропадает
     if (sp && sp.state !== 2) { sp.state = 2; buildWorms(); toast('Черви расползлись из-под лестницы', 0) } }
   return t;
 }
-function placeLadder(s, k, z) {
-  const t = CH.held; t.held = false; CH.held = null; removeTrash(t);
-  const F = ladFace(s, k, z); faceTo(F.c.x, F.c.z); mountLadder(s, k, z, false);
-  CH.swing = .3; haptic('medium'); const p = onFace(F, 0, 0, .1); burst(p.x, p.y, p.z, ['#d9a35c', '#8c7a6a', '#5e4c42'], 8, .3);
-  if (!LAD.hint) { LAD.hint = true; toast('Держится. Вылезти — только если лестница на каждом блоке до верха', 1) }
-}
 function takeLadder(t) {                                         // перчаткой: лестница со стенки — в руки
+  if (CH.state === 'walk' && underFeetFalls(null, t)) { toast('Не снять — на ней держится панель, на которой стоишь', 0); return }
   const p = t.g.position.clone(); LADS.delete(t.mounted); removeTrash(t); faceTo(p.x, p.z);
   const it = makeTrash('ladder', CH.x + CH.face.x * .35, CH.y + 1, CH.z + CH.face.z * .35, CH.yaw, -1); activate(it); grabItem(it);
-  burst(p.x, p.y, p.z, ['#8c7a6a', '#5e4c42'], 6, .3);
+  burst(p.x, p.y, p.z, ['#8c7a6a', '#5e4c42'], 6, .3); structCascade();
+}
+/* ---------- куда можно повесить лестницу: одно правило для всех колонн ----------
+   у стенки — на грань декоративной стенки, у панели — с края вниз (H) или стоя на ней вверх (S). Новая лестница всегда продолжает что-то:
+   стоит на дне/панели, висит под лестницей выше или стоит на лестнице ниже; у стенки ещё можно повесить верхнюю, стоя наверху.
+   Висящих в воздухе обрывков не бывает — поэтому «нижней не хватает» случается только у цепочки, которая сверху не дотянулась до низа */
+function freeOk(C, z, noReach) {                                 // у панели: '' — можно; иначе причина
+  const [ex, ez] = LAD_E[C.e];
+  if (C.a < 0 || isAct(C.i + ex, C.j + ez) < 0 || z < 0 || !PANELS.has(panKey(C.i, C.j, C.za))) return 'no';   // край — над ямой, не к стенке (там своя)
+  if (C.kind === 'H' ? z < C.za : z >= C.za) return 'no';
+  if (d[C.a] <= z) return 'no';                                  // там, где полезет Кирью, — земля
+  if (segHas(C, z)) return 'busy';
+  const [ci, cj] = ACT[C.a]; if (PANELS.has(panKey(ci, cj, z))) return 'panel';
+  if (C.kind === 'H' && PANELS.has(panKey(ci, cj, C.za))) return 'panel';   // край не свободен: снаружи на той же высоте панель
+  const O = freeId(C.kind === 'H' ? 'S' : 'H', C.i, C.j, C.za, C.e) + ',';   // на одном краю — либо вниз, либо вверх
+  for (const k of LADS.keys()) if (k.startsWith(O)) return 'edge';
+  for (const t of LADS.values()) { if (t.lz !== z || t.lc === C.id) continue; const o = colById(t.lc); if (Math.abs(o.px - C.px) < .01 && Math.abs(o.pz - C.pz) < .01) return 'busy' }
+  if (C.kind === 'H' ? z > C.za && !segHas(C, z - 1) : z < C.za - 1 && !segHas(C, z + 1)) return 'air';   // только цепочкой от панели
+  if (noReach) return '';
+  return CH.state === 'walk' && ladReach(segPose(C, z)) ? '' : 'far';
+}
+function wallOk(C, z, noReach) {                                 // у стенки: то же, что ladOk, плюс «продолжает что-то»
+  const r = ladOk(C.s, C.k, z); if (r && !(noReach && r === 'far')) return r;
+  const [ci, cj] = ACT[C.a];
+  const on = segHas(C, z + 1) || segHas(C, z - 1) || z === 0 || d[C.a] === z + 1 || PANELS.has(panKey(ci, cj, z + 1));
+  return on ? '' : 'air';
+}
+const segOk = (C, z, noReach) => C.kind === 'W' ? wallOk(C, z, noReach) : freeOk(C, z, noReach);
+function ladCands() {                                            // все места, куда сейчас можно повесить лестницу из рук: [id колонны, блок]
+  const out = [], zf = Math.round(-CH.y / BH);
+  for (const s of ['L', 'R']) for (let k = PIT0; k < PIT1; k++) { const C = colById(s + k); if (C.a < 0) continue;
+    for (let z = Math.max(0, zf - 3); z <= zf + 1; z++) if (!wallOk(C, z)) out.push([C.id, z]) }
+  for (const p of PANELS.values()) for (let e = 0; e < 4; e++) for (const kind of ['H', 'S']) {
+    const C = colById(freeId(kind, p.i, p.j, p.z, e)); if (C.a < 0) continue;
+    const z0 = kind === 'H' ? p.z : p.z - 1, z = !segHas(C, z0) ? z0 : kind === 'H' ? runBot(C, z0) + 1 : runTop(C, z0) - 1;
+    if (!freeOk(C, z)) out.push([C.id, z]) }
+  return out;
+}
+function ladAhead() {                                            // одно место — перед Кирью, ближе к рукам; его и подсвечиваем
+  if (!CH.held || CH.held.type !== 'ladder' || CH.state !== 'walk') return null;
+  let best = null, bs = 1e9; const fx = CH.x + CH.face.x * .5, fz = CH.z + CH.face.z * .5;
+  for (const [id, z] of ladCands()) { const P = segPose(colById(id), z), s = Math.hypot(P.c.x - fx, P.c.z - fz) * 3 + Math.abs(P.c.y - CH.y - .6); if (s < bs) { bs = s; best = [id, z] } }
+  return best;
+}
+function ladPlace(id, z) {                                       // повесить лестницу из рук
+  const C = colById(id), t = CH.held; t.held = false; CH.held = null; removeTrash(t);
+  const P = segPose(C, z); faceTo(P.c.x, P.c.z); mountSeg(C, z, false); CH.swing = .3; haptic('medium');
+  const b = P.c.clone().addScaledVector(P.n, .1); burst(b.x, b.y, b.z, ['#d9a35c', '#8c7a6a', '#5e4c42'], 8, .3);
+  if (!LAD.hint) { LAD.hint = true; toast('Держится. Упрись в лестницу джойстиком — полезешь', 1) }
+}
+const placeLadder = (s, k, z) => ladPlace(s + k, z), placeFree = ladPlace;
+function ladWall(x0, z0, x1, z1, y) {                            // лестница у панели посреди ямы — сквозь неё не пройти (упёрся — значит лезет)
+  for (const t of LADS.values()) { if (t.lc[0] !== 'H' && t.lc[0] !== 'S') continue;
+    if (-(t.lz + 1) * BH > y + 1.5 || -t.lz * BH < y + .05) continue;   // не на высоте Кирью
+    const C = colById(t.lc), s0 = (x0 - C.px) * C.n.x + (z0 - C.pz) * C.n.z, s1 = (x1 - C.px) * C.n.x + (z1 - C.pz) * C.n.z, lat = Math.abs((x1 - C.px) * C.t.x + (z1 - C.pz) * C.t.z);
+    if (s0 * s1 <= 0 && lat < .5 + R * .5) return true }
+  return false;
+}
+/* подсветка: полупрозрачная лестница там, куда повесится (в руках — одно место; на лестнице с лестницей на боку — над верхом или под низом цепочки) */
+const LGH = { g: new THREE.Group(), pool: [], mat: new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: .35, depthWrite: false }) };
+scene.add(LGH.g);
+function ladGhosts(now) {
+  const T = [];
+  if (CH.state === 'ladder') { for (const z of ladExt(CH.lad)) T.push([CH.lad.C.id, z]) }
+  else { const f = ladAhead(); if (f) T.push(f) }
+  LGH.mat.opacity = .22 + .16 * (.5 + .5 * Math.sin(now * .006));
+  while (LGH.pool.length < T.length) { const m = new THREE.Mesh(new THREE.BoxGeometry(BH, .1, .52), LGH.mat); m.renderOrder = 5; LGH.g.add(m); LGH.pool.push(m) }
+  LGH.pool.forEach((m, k) => { const t = T[k]; m.visible = !!t; if (t) { const P = segPose(colById(t[0]), t[1]); m.position.copy(P.p).addScaledVector(P.n, .05); m.quaternion.copy(P.q); m.userData.lghost = t } });
 }
 function ladFromHit(h) {                                         // тап пришёлся в грань декоративной стенки, обращённую к яме
   const u = h && h.object.userData; if (!u || u.kind !== 'b') return null;
@@ -2843,64 +2999,46 @@ function ladFromHit(h) {                                         // тап пр�
   if (u.j === 1 && u.i >= PIT0 && u.i < PIT1 && h.point.z > 1.97) return { s: 'R', k: u.i, z: u.z };
   return null;
 }
-function ladderAhead() {                                         // куда повесить лестницу клавишей действия: стенка перед Кирью
-  const a = charCell(); let s = null, k = 0, zs = [];
-  if (a >= 0) { const [ci, cj] = ACT[a]; if (ci === PIT0 && CH.face.x < -.7) { s = 'L'; k = cj } else if (cj === PIT0 && CH.face.z < -.7) { s = 'R'; k = ci } zs = [d[a] - 1, d[a] - 2] }
-  else if (Math.abs(CH.y) < .05) { if (CH.x > 1.2 && CH.x < PIT0 && CH.face.x > .7) { s = 'L'; k = Math.floor(CH.z) } else if (CH.z > 1.2 && CH.z < PIT0 && CH.face.z > .7) { s = 'R'; k = Math.floor(CH.x) } zs = [0] }
-  if (!s) return null;
-  for (const z of zs) if (ladOk(s, k, z) === '') return { s, k, z };
-  return null;
-}
-/* наращивание снизу: лестница в руках, Кирью стоит под цепочкой, которая стоит на дне. Тап по блоку сразу над её верхом —
-   Кирью вешает лестницу на левый бок (спина — под мешок), лезет, у верха снимает её с бока и вешает, потом спускается */
-function ladBottomTop(s, k) {                                     // верхний блок цепочки, которая стоит на дне клетки (или null)
-  const a = ladCol(s, k).a; if (a < 0) return null; const dd = d[a];
-  if (dd < 1 || !LADS.has(ladKey(s, k, dd - 1))) return null;
-  let zt = dd - 1; while (zt > 0 && LADS.has(ladKey(s, k, zt - 1))) zt--; return zt;
-}
-/* лестница в руках + уже висящая цепочка снизу: Кирью закидывает лестницу на левый бок (спина — под мешок) и лезет сам.
-   Долез до верха цепочки — тап по блоку над ней (или клавиша действия): снимает лестницу с бока и вешает, остаётся на месте */
-function ladNextZ() {                                             // блок, куда сейчас можно повесить лестницу с лестницы (или null)
-  const L = CH.lad; if (!L || !L.carry || L.ph !== 'climb' || L.side !== 'bottom') return null;
-  const zt = ladBottomTop(L.C.s, L.C.k); if (!zt) return null;
-  const dd = d[L.C.a], uMax = Math.max(-3 * dd + 1, -3 * zt - 4); if (Math.abs(L.u - uMax) > .01) return null;
-  const s = L.C.s, k = L.C.k, i = s === 'L' ? 1 : k, j = s === 'L' ? k : 1, z = zt - 1;
-  return inShop(i, j, z) || !hasB(i, j, z) ? null : z;
+/* наращивание с лестницы: лестница на боку, Кирью долез до края цепочки — выше вылезти некуда (или внизу пусто). Тап по подсветке (или клавиша действия):
+   снимает лестницу с бока и вешает над верхом (или под низом), остаётся на месте */
+function ladExt(L) {                                             // блоки, куда сейчас можно повесить лестницу с лестницы
+  const out = []; if (!L || L.carry !== 'ladder' || L.ph !== 'climb') return out;
+  const C = L.C, R = ladRun(C, L.zr);
+  if (R.uMax !== null && R.zt > 0 && Math.abs(L.u - R.uMax) < .01 && !segOk(C, R.zt - 1, true)) out.push(R.zt - 1);
+  if (!R.base && Math.abs(L.u - R.uBot) < .01 && !segOk(C, R.zb, true)) out.push(R.zb);
+  return out;
 }
 function ladPlaceTap(h) {                                         // тап (или действие), пока Кирью на лестнице
-  const L = CH.lad; if (!L || !L.carry || L.ph !== 'climb') return;
-  const m = h && h.object.userData.t, t = m && m.mounted ? { s: m.ls, k: m.lk, z: m.lz } : h && ladFromHit(h), z = ladNextZ();
-  if (h && (!t || t.s !== L.C.s || t.k !== L.C.k)) { toast('Тапни по блоку прямо над лестницей', 0); return }
-  if (z === null) { const zt = ladBottomTop(L.C.s, L.C.k); toast(zt === 0 ? 'Тут уже до самого верха' : 'Долезь до верха лестницы', 0); return }
-  if (t && (t.z < z - 1 || t.z > z + 1)) { toast('Тапни по блоку прямо над лестницей', 0); return }
+  const L = CH.lad; if (!L || L.ph !== 'climb') return;
+  if (L.carry === 'panel') { panLadPlace(h); return }
+  if (L.carry !== 'ladder') { if (h) toast('Руки заняты лестницей', 0); return }
+  const E = ladExt(L), g = h && h.object.userData.lghost;
+  if (!E.length) { toast(ladRun(L.C, L.zr).ex ? 'Тут уже можно вылезти' : 'Долезь до края лестницы — туда, где её не хватает', 0); return }
+  if (h && !g) { toast('Тапни по подсвеченному месту', 0); return }
+  const z = g ? g[1] : E[0]; if (g && (g[0] !== L.C.id || !E.includes(z))) return;
   Object.assign(L, { ph: 'place', t: 0, ext: { z } });
 }
 function ladderInReach() {                                       // повешенная лестница перед Кирью, до которой он дотягивается
   let best = null, bd = 9;
-  for (const t of LADS.values()) { const F = ladFace(t.ls, t.lk, t.lz); if (!ladReach(F)) continue;
+  for (const t of LADS.values()) { const F = segPose(colById(t.lc), t.lz); if (!ladReach(F)) continue;
     const dx = F.c.x - CH.x, dz = F.c.z - CH.z; if (dx * CH.face.x + dz * CH.face.z <= 0) continue;
     const dd = Math.abs(F.c.y - CH.y - .5); if (dd < bd) { bd = dd; best = t } }
   return best;
 }
-function ladTargets() {                                          // грани, куда сейчас можно повесить лестницу (для подсветки)
-  const out = [], z0 = Math.max(0, Math.floor(-CH.y / BH) - 2), key = (s, k, z) => s === 'L' ? '1,' + k + ',' + z : k + ',1,' + z;
-  if (CH.state === 'ladder') { const z = ladNextZ(); if (z !== null) out.push(key(CH.lad.C.s, CH.lad.C.k, z)); return out }
-  for (const s of ['L', 'R']) for (let k = PIT0; k < PIT1; k++)
-    for (let z = z0; z < z0 + 4; z++) if (ladOk(s, k, z) === '') out.push(key(s, k, z));
-  return out;
-}
 /* ---------- стартовый набор: стеллаж с лестницами и ящик с фонарём на верху левой стенки ---------- */
-const RACK = { x0: .27, x1: .82, z0: .86, z1: 2.84, top: 1.02 }, CRATE = { x0: .3, x1: .86, z0: 3.02, z1: 3.56, top: .46 };
-const KIT = { g: new THREE.Group(), rk: 4, lads: [] }; scene.add(KIT.g);
+const RACK = { x0: .12, x1: 1.12, z0: .86, z1: 2.95, top: 1.24, mid: 1.72 }, CRATE = { x0: .3, x1: .86, z0: 3.02, z1: 3.56, top: .46 };   // стеллаж — как шкаф: слева лестницы, справа панели
+const KIT = { g: new THREE.Group(), rk: 4, pk: 4, lads: [] }; scene.add(KIT.g);
 const TBL = { x0: .76, x1: 1.44, z0: 3.8, z1: 4.6, top: .68 }, KZP = { x: .42, z: 4.24, ry: 1.25, r: .24 };   // стол Кудзуя-сан и где стоит он сам
 const kitHit = (x, z, y) => (x > RACK.x0 && x < RACK.x1 && z > RACK.z0 && z < RACK.z1 && y < RACK.top - .05) || (x > CRATE.x0 && x < CRATE.x1 && z > CRATE.z0 && z < CRATE.z1 && y < CRATE.top - .05)
   || (x > TBL.x0 - .03 && x < TBL.x1 + .03 && z > TBL.z0 - .03 && z < TBL.z1 + .03 && y < TBL.top - .05) || (Math.hypot(x - KZP.x, z - KZP.z) < KZP.r && y < 1.1);
 { const kb = (g, x0, x1, y0, y1, z0, z1, c) => { const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), M(c)); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); g.add(m) };
   const r = new THREE.Group(), D = 0x6b4424, Dd = 0x4e301a, Lc = 0x8a5a30;
-  for (const z of [RACK.z0, RACK.z1 - .07]) { kb(r, .3, .37, 0, 1, z, z + .07, D); kb(r, .7, .77, 0, .24, z, z + .07, D); kb(r, .3, .77, .02, .09, z, z + .07, Dd); kb(r, .3, .37, .45, .5, z - .005, z + .075, Dd) }
-  kb(r, .3, .4, .7, .78, RACK.z0, RACK.z1, Lc);                   // жердь: на неё опираются лестницы
-  kb(r, .3, .37, .93, 1, RACK.z0, RACK.z1, Dd);                   // верхняя связь
-  kb(r, .66, .74, .13, .21, RACK.z0, RACK.z1, Lc);                // упор для низа лестниц
+  { const { x0, x1, z0, z1, top, mid } = RACK;   // шкаф без дверей: стойки, перекладина для вешалок, полка снизу
+  for (const x of [x0, x1 - .07]) for (const z of [z0, mid - .035, z1 - .07]) kb(r, x, x + .07, 0, top, z, z + .07, D);   // стойки: по углам и посередине
+  for (const x of [x0, x1 - .07]) kb(r, x - .005, x + .075, top - .07, top, z0, z1, Dd);   // верхние связи вдоль
+  for (const z of [z0, mid - .035, z1 - .07]) kb(r, x0, x1, top - .07, top, z, z + .07, Dd);   // и поперёк
+  kb(r, x0, x1, .02, .08, z0, z1, Dd); kb(r, x0 + .04, x1 - .04, .06, .09, z0 + .04, z1 - .04, Lc);   // низ — полка
+  kb(r, (x0 + x1) / 2 - .025, (x0 + x1) / 2 + .025, top - .14, top - .1, z0, z1, 0xb9c0c8); }   // перекладина для вешалок (железная)
   mergeParts(r); r.traverse(o => { if (o.isMesh) { o.userData.rack = true; o.castShadow = o.receiveShadow = true } }); KIT.g.add(r);
   const c = new THREE.Group(), W0 = 0x9a6436, W1 = 0x7a4c28, W2 = 0x553319, { x0, x1, z0, z1, top } = CRATE;
   kb(c, x0 + .02, x1 - .02, 0, top - .02, z0 + .02, z1 - .02, W0);
@@ -2910,25 +3048,425 @@ const kitHit = (x, z, y) => (x > RACK.x0 && x < RACK.x1 && z > RACK.z0 && z < RA
   mergeParts(c); c.traverse(o => { if (o.isMesh) { o.userData.crate = true; o.castShadow = o.receiveShadow = true } }); KIT.g.add(c);
   for (const b of [RACK, CRATE]) { const body = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, collisionFilterGroup: G_BLOCK, collisionFilterMask: G_TRASH });
     body.addShape(new CANNON.Box(new CANNON.Vec3((b.x1 - b.x0) / 2, b.top / 2, (b.z1 - b.z0) / 2))); body.position.set((b.x0 + b.x1) / 2, b.top / 2, (b.z0 + b.z1) / 2); world.addBody(body) } }
-function rackShow() {                                            // лестницы на стеллаже — сколько осталось
+function rackShow() {                                            // что висит на стеллаже: лестницы и панели боком, как вещи в шкафу
   for (const m of KIT.lads) KIT.g.remove(m); KIT.lads = [];
-  for (let n = 0; n < KIT.rk; n++) { const g = new THREE.Group(), a = .22; TYPES.ladder.build(g); mergeParts(g);
-    g.rotation.z = Math.PI / 2 + a; g.position.set(.62 - Math.sin(a) * BH / 2, Math.cos(a) * BH / 2 + .01, RACK.z0 + .3 + n * .46);
-    g.traverse(o => { if (o.isMesh) { o.userData.rack = true; o.castShadow = o.receiveShadow = true } }); KIT.g.add(g); KIT.lads.push(g) }
+  const bar = RACK.top - .12, cx = (RACK.x0 + RACK.x1) / 2, hook = (g, y) => { const h = new THREE.Mesh(new THREE.TorusGeometry(.035, .009, 4, 8, Math.PI * 1.3), M(0x3a3f45)); h.position.set(0, y, 0); h.rotation.set(0, Math.PI / 2, Math.PI * .85); g.add(h) };
+  const add = (build, y, z, basis) => { const w = new THREE.Group(), g = new THREE.Group(); build(g); mergeParts(g); g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(...basis));
+    g.position.y = y; w.add(g); hook(w, bar - .02); w.position.set(cx, 0, z);
+    w.traverse(o => { if (o.isMesh) { o.userData.rack = true; o.castShadow = o.receiveShadow = true } }); KIT.g.add(w); KIT.lads.push(w) };
+  const w = V3(Math.SQRT1_2, 0, Math.SQRT1_2);                     // повёрнуты на 45° — к камере ребром: каждая видна отдельно
+  for (let n = 0; n < KIT.rk; n++) add(g => TYPES.ladder.build(g), bar - .04 - BH / 2, RACK.z0 + .21 + n * .14, [V3(0, 1, 0), V3(-Math.SQRT1_2, 0, Math.SQRT1_2), w]);   // длина — вниз
+  for (let n = 0; n < KIT.pk; n++) add(g => TYPES.panel.build(g), bar - .04 - .49, RACK.mid + .39 + n * .15, [w, V3(Math.SQRT1_2, 0, -Math.SQRT1_2), V3(0, 1, 0)]);
 }
 const rackNear = () => Math.abs(CH.y) < .3 && CH.x > RACK.x1 - .1 && CH.x < RACK.x1 + .9 && CH.z > RACK.z0 - .3 && CH.z < RACK.z1 + .3;
-function useRack() {
+function useRack(hz) {                                          // hz — куда тапнули (иначе — где стоит Кирью): слева лестницы, справа панели
   if (!rackNear()) { toast('Надо подойти к стеллажу', 0); return }
   faceTo(RACK.x0, Math.max(RACK.z0, Math.min(RACK.z1, CH.z)));
   const held = CH.held;
   if (held) {
-    if (held.type !== 'ladder') { shakeTool(tool); toast('На стеллаж — только лестницы'); return }
-    if (KIT.rk >= 4) { toast('Стеллаж полный'); return }
-    held.held = false; CH.held = null; removeTrash(held); KIT.rk++; rackShow(); haptic('light'); return }
-  if (tool !== 'glove') { shakeTool(tool); toast(KIT.rk ? 'Лестницы со стеллажа берут перчаткой' : 'Стеллаж пустой', 0); return }
-  if (!KIT.rk) { shakeTool('glove'); toast('Стеллаж пустой'); return }
+    if (held.type === 'ladder') { if (KIT.rk >= 4) { toast('Лестниц на стеллаже и так полно'); return } KIT.rk++ }
+    else if (held.type === 'panel') { if (KIT.pk >= 4) { toast('Панелей на стеллаже и так полно'); return } KIT.pk++ }
+    else { shakeTool(tool); toast('На стеллаж — только лестницы и панели'); return }
+    held.held = false; CH.held = null; removeTrash(held); rackShow(); haptic('light'); return }
+  if (tool !== 'glove') { shakeTool(tool); toast(KIT.rk + KIT.pk ? 'Со стеллажа берут перчаткой' : 'Стеллаж пустой', 0); return }
+  let pan = (hz == null ? CH.z : hz) > RACK.mid; if (pan && !KIT.pk) pan = false; else if (!pan && !KIT.rk) pan = true;
+  if (!(pan ? KIT.pk : KIT.rk)) { shakeTool('glove'); toast('Стеллаж пустой'); return }
+  if (pan) { panRackTake(); return }
   KIT.rk--; rackShow();
   const t = makeTrash('ladder', CH.x + CH.face.x * .35, CH.y + 1, CH.z + CH.face.z * .35, CH.yaw, -1); activate(t); grabItem(t);
+}
+/* ---------- навесные панели: площадки над ямой ----------
+   панель — дощатая плита в клетку ямы. С панелью в руках подсвечено одно место перед Кирью (на уровне ног или на блок выше, не над головой):
+   тап по нему (или клавиша действия) вешает, тап мимо — кладёт на пол. Лестница может стоять на панели — с панели на неё и залезают. С панелью в руках можно лезть по лестнице (панель на боку) и повесить её сбоку от лестницы. Держится, если стоит вплотную к боковой стенке (на высоте, где у стенки есть блок)
+   или вплотную к другой висящей панели на той же высоте. Сняли опору — всё, что больше ни за что не держится, падает вниз.
+   Верх панели — на границе слоёв (как пол клетки): «на высоте двух блоков» — значит верх на 2 блока выше пола, и Кирью пройдёт под ней, пригнувшись.
+   На панели стоят и кладут вещи, как на земле. Снимают перчаткой (кроме той, на которой стоишь).
+   Держится панель и на верхушке лестницы, стоящей на другой панели (в клетке, куда с неё вылезают): залез повыше — сделал площадку.
+   Снять нельзя то, без чего рухнет панель под ногами. Хранятся в сохранении участка (pn: ['i,j,z']); при переезде на другой участок пропадают */
+const PAN = { T: .095, hint: false };                           // толщина плиты
+const PANELS = new Map();                                       // 'i,j,z' -> { i, j, z, g, body }
+const PANG = new THREE.Group(); scene.add(PANG);
+const panKey = (i, j, z) => i + ',' + j + ',' + z;
+const panTop = z => -z * BH;
+function panelMesh(g) {                                         // доски настила лавки, но сбитые в щит: 7 досок, две поперечины снизу, обвязка по краю, шляпки гвоздей
+  const wood = [0x8a5a34, 0x7a4e2c, 0x95653b, 0x6e4426].map(c => M(c)), dk = M(0x5a3a20), nail = M(0x9aa3ab), T = PAN.T, bw = .985 / 7;
+  for (let k = 0; k < 7; k++) part(g, new THREE.BoxGeometry(.97, .055, bw - .008), wood[k % 4], 0, T - .0275 + ((k * 7) % 3 - 1) * .002, -.49 + bw * (k + .5));
+  part(g, new THREE.BoxGeometry(.95, .012, .95), wood[1], 0, T - .055 - .002, 0);     // подложка: в щели между досками видно дерево, а не тёмную яму
+  for (const x of [-.36, .36]) part(g, new THREE.BoxGeometry(.11, T - .055, .98), dk, x, (T - .055) / 2, 0);     // поперечины снизу
+  for (const z of [-.47, .47]) part(g, new THREE.BoxGeometry(1, .045, .06), dk, 0, T - .022, z);                   // обвязка по краям
+  for (const x of [-.36, .36]) for (let k = 0; k < 7; k++) part(g, new THREE.BoxGeometry(.022, .006, .022), nail, x, T + .001, -.49 + bw * (k + .5));
+}
+Object.assign(TYPES, {
+  panel: { name: 'Навесная панель', cat: 'gear', size: 2, mass: 2, noRecv: true,   // плита в клетку: вешается на стенку ямы или к другой панели
+    build(g) { panelMesh(g) },
+    shapes: () => [[new CANNON.Box(new CANNON.Vec3(.49, PAN.T / 2, .49)), [0, PAN.T / 2, 0]]] },
+});
+const pAct = (i, j) => isAct(i, j);
+function panAnchor(i, j, z) {                                   // вплотную к боковой стенке, и у стенки на этой высоте есть блок
+  return (i === PIT0 && hasB(i - 1, j, z)) || (j === PIT0 && hasB(i, j - 1, z) && !inShop(i, j - 1, z));
+}
+const PAN_N = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+function panOk(i, j, z) {                                       // '' — можно повесить; иначе причина
+  const a = pAct(i, j); if (a < 0 || z < 0) return 'no';
+  if (PANELS.has(panKey(i, j, z))) return 'busy';
+  if (d[a] <= z) return 'ground';
+  for (const t of LADS.values()) if (t.lz === z && colById(t.lc).a === a) return 'ladder';   // лестница в этой клетке на этой высоте
+  if (!panAnchor(i, j, z) && !PAN_N.some(([di, dj]) => PANELS.has(panKey(i + di, j + dj, z))) && !ladTopAt(i, j, z)) return 'air';
+  return '';
+}
+const PAN_WHY = { no: 'Панель — только над ямой', busy: 'Тут уже висит панель', ground: 'Тут земля — панель вешают над пустотой', ladder: 'Мешает лестница',
+  air: 'Не за что зацепить: нужна стенка рядом, другая панель на той же высоте или верх стоящей лестницы', far: 'Не дотянуться', self: 'Сам тут стоишь' };
+function panReach(i, j, z, take) {                              // дотягивается ли Кирью: соседняя клетка, на уровне ног или на блок выше (не над головой —
+  if (CH.state !== 'walk') return 'far';                        // иначе панелями, как ступеньками, выпрыгнуть наверх). Снять перчаткой — и висящую над головой
+  const dy = panTop(z) - CH.y, cx = i + .5, cz = j + .5, own = cellAt(CH.x, CH.z) === pAct(i, j);
+  if (dy < -.05 || dy > (take ? 2 : 1) * BH + .05) return 'far';
+  if (Math.max(Math.abs(cx - CH.x), Math.abs(cz - CH.z)) > 1.35) return 'far';
+  if (own && dy < 2 * BH - .05) return 'self';                  // в свою клетку — нельзя (только снять над головой)
+  return '';
+}
+function mountPanel(i, j, z) {
+  const key = panKey(i, j, z); if (PANELS.has(key)) return null;
+  const g = new THREE.Group(); panelMesh(g); mergeParts(g); g.position.set(i + .5, panTop(z) - PAN.T, j + .5);
+  g.traverse(o => { if (o.isMesh) { o.userData.panel = key; o.castShadow = true; o.receiveShadow = false } }); PANG.add(g);   // без приёма тени: на свету тень от самой себя ложится полосами
+  const body = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, collisionFilterGroup: G_BLOCK, collisionFilterMask: G_TRASH });
+  body.addShape(new CANNON.Box(new CANNON.Vec3(.5, PAN.T / 2, .5))); body.position.set(i + .5, panTop(z) - PAN.T / 2, j + .5); world.addBody(body);
+  const p = { i, j, z, g, body }; PANELS.set(key, p); return p;
+}
+function unmountPanel(p) { PANELS.delete(panKey(p.i, p.j, p.z)); PANG.remove(p.g); world.removeBody(p.body) }
+/* что держится: панели — от стенки, по соседям на той же высоте и на верхушке стоящей лестницы (в клетке, куда с неё вылезают);
+   лестницы у панелей — цепочкой от своей панели. Сняли опору — всё, что больше ни на чём не держится, падает (лестницы у стенок держатся сами) */
+function structSupport() {
+  const pan = new Set(), lad = new Set(), q = [];
+  const addP = k => { const p = PANELS.get(k); if (p && !pan.has(k)) { pan.add(k); q.push(p) } };
+  for (const [k, p] of PANELS) if (panAnchor(p.i, p.j, p.z)) addP(k);
+  while (q.length) { const p = q.pop();
+    for (const [di, dj] of PAN_N) addP(panKey(p.i + di, p.j + dj, p.z));
+    for (let e = 0; e < 4; e++) {
+      const H = freeId('H', p.i, p.j, p.z, e); for (let z = p.z; LADS.has(H + ',' + z); z++) lad.add(H + ',' + z);
+      const S = freeId('S', p.i, p.j, p.z, e); let z = p.z - 1; if (!LADS.has(S + ',' + z)) continue;
+      for (; z >= 0 && LADS.has(S + ',' + z); z--) lad.add(S + ',' + z);
+      addP(panKey(p.i + LAD_E[e][0], p.j + LAD_E[e][1], z + 1)) } }
+  return { pan, lad };
+}
+const panSupported = () => structSupport().pan;
+function ladTopAt(i, j, z) {                                    // верхушка стоящей (и держащейся) лестницы, с которой вылезают в клетку (i,j) на высоте z
+  let any = false; for (const k of LADS.keys()) if (k[0] === 'S') { any = true; break } if (!any) return false;
+  const { lad } = structSupport();
+  for (const k of lad) { if (k[0] !== 'S') continue; const c = k.lastIndexOf(','), id = k.slice(0, c), zs = +k.slice(c + 1);
+    if (zs !== z || lad.has(id + ',' + (z - 1))) continue; const C = colById(id), [ex, ez] = LAD_E[C.e]; if (C.i + ex === i && C.j + ez === j) return true }
+  return false;
+}
+function structCascade() {                                      // повисло в воздухе — падает обычной вещью
+  const { pan, lad } = structSupport(), fell = [...PANELS.entries()].filter(([k]) => !pan.has(k)).map(([, p]) => p);
+  for (const p of fell) { unmountPanel(p);
+    const t = makeTrash('panel', p.i + .5, panTop(p.z) - PAN.T + .002, p.j + .5, 0, -1); activate(t); t.body.velocity.set(0, -.4, 0); t.body.angularVelocity.set(rnd(-.6, .6), 0, rnd(-.6, .6)); wakeNear(t) }
+  const lf = [...LADS.values()].filter(t => (t.lc[0] === 'H' || t.lc[0] === 'S') && !lad.has(t.mounted));
+  for (const t of lf) { const p = t.g.position.clone(), q = t.g.quaternion.clone(); LADS.delete(t.mounted); removeTrash(t);
+    const it = makeTrash('ladder', p.x, p.y, p.z, 0, -1); activate(it); it.body.quaternion.set(q.x, q.y, q.z, q.w); it.body.angularVelocity.set(rnd(-1, 1), 0, rnd(-1, 1)); wakeNear(it) }
+  const n = fell.length + lf.length;
+  if (n) { haptic('medium'); toast(n > 1 ? `Обвалилось ещё ${n}: ` + [fell.length ? fell.length + ' пан.' : '', lf.length ? lf.length + ' лестн.' : ''].filter(Boolean).join(' и ') + ' — больше не на чем держаться'
+    : fell.length ? 'Обвалилась панель — больше не за что держаться' : 'Упала лестница — не на чем держаться', 1) }
+  for (const t of trash) if (t.body && t.active && !t.held) t.body.wakeUp();
+}
+const panCascade = structCascade, ladFreeCheck = structCascade;
+function placePanel(i, j, z) {
+  const t = CH.held; t.held = false; CH.held = null; removeTrash(t);
+  faceTo(i + .5, j + .5); mountPanel(i, j, z); CH.swing = .3; haptic('medium');
+  burst(i + .5, panTop(z), j + .5, ['#8a5a34', '#95653b', '#5a3a20'], 10, .3);
+  for (const o of trash) if (o.body && o.active && !o.held && Math.abs(o.body.position.x - i - .5) < 1.2 && Math.abs(o.body.position.z - j - .5) < 1.2) o.body.wakeUp();
+  if (!PAN.hint) { PAN.hint = true; toast('Держится. К ней можно цеплять следующие панели', 1) }
+}
+function underFeetFalls(skipPan, skipLad) {                    // уберём панель/лестницу — не рухнет ли то, на чём стоит Кирью
+  const sp = [...PANELS.values()].filter(q => q !== skipPan && panStandOn(q)); if (!sp.length) return false;
+  const p0 = skipPan && PANELS.get(panKey(skipPan.i, skipPan.j, skipPan.z)), l0 = skipLad && LADS.get(skipLad.mounted);
+  if (p0) PANELS.delete(panKey(p0.i, p0.j, p0.z)); if (l0) LADS.delete(l0.mounted);
+  const { pan } = structSupport();
+  if (p0) PANELS.set(panKey(p0.i, p0.j, p0.z), p0); if (l0) LADS.set(l0.mounted, l0);
+  return sp.every(q => !pan.has(panKey(q.i, q.j, q.z)));
+}
+function takePanel(p) {
+  if (!panStandOn(p) && underFeetFalls(p, null)) { toast('Не снять — рухнет панель, на которой стоишь', 0); return }
+  const why = panStandOn(p) ? 'self' : panReach(p.i, p.j, p.z, true); if (why) { toast(why === 'self' ? 'Стоишь на этой панели — сначала сойди' : PAN_WHY.far, 0); return }
+  faceTo(p.i + .5, p.j + .5); unmountPanel(p); burst(p.i + .5, panTop(p.z), p.j + .5, ['#8a5a34', '#5a3a20'], 6, .3);
+  const it = makeTrash('panel', CH.x + CH.face.x * .35, CH.y + 1, CH.z + CH.face.z * .35, CH.yaw, -1); activate(it); grabItem(it);
+  panCascade();
+}
+const panStandOn = p => CH.state === 'walk' && Math.abs(CH.y - panTop(p.z)) < .03 && Math.abs(CH.x - p.i - .5) < .5 + R * .5 && Math.abs(CH.z - p.j - .5) < .5 + R * .5;
+const panLad = () => CH.state === 'ladder' && CH.lad.carry === 'panel' && CH.lad.ph === 'climb';   // на лестнице с панелью на боку
+function panLadSides() {                                        // с лестницы: клетки по бокам от её клетки (вдоль стенки) — на уровне ног Кирью
+  const L = CH.lad, C = L.C, [ci, cj] = ACT[C.a], f = -CH.yd / BH, out = [];
+  for (const sg of [-1, 1]) { const i = ci + C.t.x * sg, j = cj + C.t.z * sg;   // из двух ближайших высот — та, что ближе к ногам и куда можно
+    const zs = [Math.floor(f + 1e-6), Math.ceil(f + 1e-6)].sort((a, b) => (Math.abs(a - f) - Math.abs(b - f)) + (a - b) * .1); out.push([i, j, zs.find(z => !panOk(i, j, z) || PANELS.has(panKey(i, j, z))) ?? zs[0], sg]) }
+  return out;
+}
+function panTargets() {                                         // куда сейчас можно повесить панель из рук (или с бока, стоя на лестнице)
+  const out = [];
+  if (panLad()) { for (const [i, j, z] of panLadSides()) if (!panOk(i, j, z)) out.push([i, j, z]);   // по бокам от лестницы — на уровне ног
+    const L = CH.lad, C = L.C, R = ladRun(C, L.zr);                 // на верхушке стоящей лестницы (выше вылезти некуда) — туда, куда с неё вылезают
+    if (C.kind === 'S' && R.uMax !== null && Math.abs(L.u - R.uMax) < .01) { const [ex, ez] = LAD_E[C.e], P = [C.i + ex, C.j + ez, R.zt]; if (!panOk(...P)) out.push(P) }
+    return out }
+  if (!CH.held || CH.held.type !== 'panel' || CH.state !== 'walk') return out;
+  const zf = Math.round(-CH.y / BH);
+  for (const [i, j] of ACT) for (let z = Math.max(0, zf - 1); z <= zf; z++) if (!panOk(i, j, z) && !panReach(i, j, z)) out.push([i, j, z]);
+  return out;
+}
+function panelAhead() {                                         // одно место — ближайшее перед Кирью (на уровне ног — раньше, чем на блок выше); его и подсвечиваем
+  const T = panTargets(); if (!T.length) return null; if (panLad()) return T[0];
+  const fx = CH.x + CH.face.x * .6, fz = CH.z + CH.face.z * .6, zf = Math.round(-CH.y / BH);
+  let best = null, bs = 1e9;
+  for (const [i, j, z] of T) { const dd = Math.hypot(i + .5 - fx, j + .5 - fz), s = dd * 3 + Math.abs(zf - z) * .4; if (s < bs) { bs = s; best = [i, j, z] } }
+  return best;
+}
+function panelInReach() {                                       // висящая панель, которую сейчас можно снять перчаткой (перед Кирью)
+  let best = null, bd = 9;
+  for (const p of PANELS.values()) { if (panStandOn(p) || panReach(p.i, p.j, p.z, true)) continue;
+    const dx = p.i + .5 - CH.x, dz = p.j + .5 - CH.z, own = cellAt(CH.x, CH.z) === pAct(p.i, p.j); if (!own && dx * CH.face.x + dz * CH.face.z <= 0) continue;
+    const dd = Math.hypot(dx, dz) + Math.abs(panTop(p.z) - CH.y - 1) * .3; if (dd < bd) { bd = dd; best = p } }
+  return best;
+}
+/* подсветка мест: полупрозрачные пульсирующие плиты (только пока панель в руках) */
+const PGH = { g: new THREE.Group(), pool: [], mat: new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: .35, depthWrite: false }) };
+scene.add(PGH.g);
+function panGhosts(now) {                                       // подсвечиваем одно место (на лестнице — по одному с каждого бока)
+  const T = panLad() ? panTargets() : [panelAhead()].filter(Boolean); PGH.mat.opacity = .22 + .16 * (.5 + .5 * Math.sin(now * .006));
+  while (PGH.pool.length < T.length) { const m = new THREE.Mesh(new THREE.BoxGeometry(.96, PAN.T, .96), PGH.mat); m.renderOrder = 5; PGH.g.add(m); PGH.pool.push(m) }
+  PGH.pool.forEach((m, k) => { const t = T[k]; m.visible = !!t; if (t) { m.position.set(t[0] + .5, panTop(t[2]) - PAN.T / 2, t[1] + .5); m.userData.ghost = t } });
+}
+/* для ходьбы: верх панелей в точке (как пол), низ ближайшей панели над головой, есть ли плита в точке (для вещи в руках) */
+function panSurf(x, z) { const i = Math.floor(x), j = Math.floor(z), s = []; for (const p of PANELS.values()) if (p.i === i && p.j === j) s.push(panTop(p.z)); return s }
+function panCeil(x, z, y) {                                     // низ самой низкой панели выше y в точке (Infinity — нет)
+  let c = Infinity; const i = Math.floor(x), j = Math.floor(z);
+  for (const p of PANELS.values()) if (p.i === i && p.j === j) { const u = panTop(p.z) - PAN.T; if (u > y + .05 && u < c) c = u }
+  return c;
+}
+function panSolid(x, y, z, m = 0) { const i = Math.floor(x), j = Math.floor(z); for (const p of PANELS.values()) if (p.i === i && p.j === j && y > panTop(p.z) - PAN.T - m && y < panTop(p.z) + m) return true; return false }
+function panSpan(x, y0, y1, z) { const i = Math.floor(x), j = Math.floor(z); for (const p of PANELS.values()) if (p.i === i && p.j === j && y1 > panTop(p.z) - PAN.T && y0 < panTop(p.z)) return true; return false }
+/* пригнуться: сколько места над головой (по кругу шириной в Кирью) */
+const PAN_HEAD = 1.7, PAN_MIN = 1.2, PAN_FULL = 1.24;                          // столько Кирью ростом с каской; ниже PAN_MIN не пролезть даже пригнувшись
+function panRoom(x, z, y) { let c = Infinity; for (const [dx, dz] of [[0, 0], [R, 0], [-R, 0], [0, R], [0, -R]]) c = Math.min(c, panCeil(x + dx, z + dz, y)); return c - y }
+function panDuck(dt) { const room = panRoom(CH.x, CH.z, CH.y), want = Math.max(0, Math.min(1, (PAN_HEAD - room) / (PAN_HEAD - PAN_FULL)));
+  CH.duck = (CH.duck || 0) + (want - (CH.duck || 0)) * Math.min(1, dt * 12); return CH.duck }
+/* панель на боку (пока лезет по лестнице) — на месте лестницы на ремне; с лестницы вешается сбоку на уровне ног, потом на неё шагают вбок */
+const SIDEPAN = (() => { const sl = KIRYU.sideLad, g = new THREE.Group(), s = new THREE.Group(); g.position.copy(sl.position); g.position.x += .05; g.rotation.copy(sl.rotation);
+  s.rotation.z = Math.PI / 2; s.scale.setScalar(.72); panelMesh(s); mergeParts(s); s.traverse(o => { if (o.isMesh) o.castShadow = true });
+  g.add(s); g.userData.inner = s; g.visible = false; sl.parent.add(g); return g })();
+function panSideShow() { const on = CH.state === 'ladder' && CH.lad.carry === 'panel'; SIDEPAN.visible = on; if (on) for (const m of KIRYU.sideLad.userData.strap) m.visible = true }
+function panLadPlace(h) {                                        // тап (или действие) на лестнице с панелью на боку
+  const T = panTargets(), g = h && h.object.userData.ghost;
+  if (h && !g) { toast(T.length ? 'Тапни по подсвеченному месту сбоку' : 'Сбоку на этой высоте панель не повесить', 0); return }
+  const P = g || T[0]; if (!P) { toast('Сбоку на этой высоте панель не повесить', 0); return }
+  if (panOk(...P)) return;
+  const L = CH.lad; L.carry = null; mountPanel(...P); haptic('medium'); burst(P[0] + .5, panTop(P[2]), P[1] + .5, ['#8a5a34', '#95653b', '#5a3a20'], 10, .3);
+  const R = ladRun(L.C, L.zr); toast(R.ex && !panLadSides().some(([i, j]) => i === P[0] && j === P[1]) ? 'Повесил. Вверх — вылезти на панель' : 'Повесил. Джойстик вбок — шагнуть на панель', 1);
+}
+function panLadStep(ix) {                                        // на лестнице джойстик вбок: рядом панель на уровне ног — шагает на неё (или null)
+  const L = CH.lad; if (Math.abs(ix) < .5) return null;
+  const r = new THREE.Vector3(1, 0, 0).applyQuaternion(VCAM.quaternion), sg = Math.sign(r.dot(L.C.t) * ix);
+  for (const [i, j, , s] of panLadSides()) { if (s !== sg) continue;
+    for (const p of PANELS.values()) if (p.i === i && p.j === j && Math.abs(panTop(p.z) - CH.yd) < .45) { const [x, z] = L.C.at(LAD.OFF); return { x: x + L.C.t.x * sg, z: z + L.C.t.z * sg, y: panTop(p.z) } } }
+  return null;
+}
+/* стеллаж: отсек с панелями */
+function panRackTake() { KIT.pk--; rackShow(); const t = makeTrash('panel', CH.x + CH.face.x * .35, CH.y + 1, CH.z + CH.face.z * .35, CH.yaw, -1); activate(t); grabItem(t) }
+/* ---------- кран у края ямы: поворотная стрела с крюком на верёвке и ручная лебёдка ----------
+   стоит на верху правой стенки рядом с лестницей к дому. Стрела над ямой — крюк спускается в клетку (3,2) прямо перед лавкой;
+   стрела над землёй — груз встаёт на землю под ней (у начала лестницы к дому).
+   Всё задаёт одно число W — сколько верёвки «выдано»: W ≥ 0 — стрела над ямой, верёвка Lmin + W; от −WS до 0 — стрела поворачивается;
+   меньше −WS — стрела над землёй, крюк (с грузом) опускается на землю. Крутить по часовой — W растёт («опустить»), против — меньше («поднять»).
+   Крюк — служебная вещь: берут в руки, цепляют за любую вещь; дальше верёвки с ним не уйти. Пока верёвка провисает — груз (или крюк) обычная вещь;
+   натянулась — сначала подтаскивает по дну под стрелу, потом поднимает. Сохраняется в участке (hk), при переезде — заново */
+const CR = { post: { x: 2.6, z: 1.35 }, arm: 1.6, top: 2.6, thO: 51 * Math.PI / 180, thI: 4 * Math.PI / 180, Lmin: .35, WS: 1, W: -1, Wp: -1,
+  kw: { x: 2.05, z: 1.35 }, ang: 0, att: null, stuck: '', grip: null, g: new THREE.Group(), jib: new THREE.Group(), hook: null, lastL: 0 };
+scene.add(CR.g);
+TYPES.hook = { name: 'Крюк крана', cat: 'gear', size: 1, mass: .5, svc: true,
+  build(g) { const fe = M(0x3a3f45), fe2 = M(0x5a6068);
+    part(g, new THREE.TorusGeometry(.035, .012, 5, 10), fe2, 0, .19, 0, 0, Math.PI / 2);                     // проушина
+    part(g, new THREE.BoxGeometry(.03, .12, .03), fe, 0, .115, 0);                                         // стержень
+    part(g, new THREE.TorusGeometry(.055, .016, 5, 10, Math.PI * 1.25), fe, -.055 * 0 + .0, .055, 0, 0, 0, Math.PI * 1.1) },   // загиб
+  shapes: () => [[new CANNON.Box(new CANNON.Vec3(.06, .11, .03)), [0, .11, 0]]] };
+const crTh = W => W >= 0 ? CR.thO : W >= -CR.WS ? CR.thO + (CR.thI - CR.thO) * (-W / CR.WS) : CR.thI;
+const crLen = W => W >= 0 ? CR.Lmin + W : W >= -CR.WS ? CR.Lmin : CR.Lmin + (-CR.WS - W);
+const crA = W => { const th = crTh(W); return new THREE.Vector3(CR.post.x + Math.cos(th) * CR.arm, CR.top - .1, CR.post.z + Math.sin(th) * CR.arm) };   // шкив на конце стрелы
+const crHit = (x, z, y) => y > -.5 && y < 2.8 && ((Math.hypot(x - CR.post.x, z - CR.post.z) < .2) || (x > CR.post.x - .24 && x < CR.post.x && Math.abs(z - CR.post.z) < .26 && y < 1.25));   // стойка и лебёдка — не пройти
+const crNear = () => CH.state === 'walk' && Math.abs(CH.y) < .1 && Math.hypot(CH.x - CR.kw.x, CH.z - CR.kw.z) < .9;
+const crMaxL = () => CR.top + Math.max(...d) * BH + 4;
+/* ---------- модель: стойка на крестовине, поворотная стрела со шкивом, барабан с ручкой ---------- */
+{ const g = CR.g, P = CR.post, fe = M(0x3a3f45), fe2 = M(0x5a6068), mk = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, par = g) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; m.receiveShadow = true; par.add(m); return m };
+  for (const [dx, dz] of [[1, 0], [0, 1]]) hbox(P.x - .45 * dx - .06 * dz, P.x + .45 * dx + .06 * dz, 0, .1, P.z - .45 * dz - .06 * dx, P.z + .45 * dz + .06 * dx, WOOD_D, null, false, g);   // крестовина
+  hbox(P.x - .08, P.x + .08, 0, CR.top + .12, P.z - .08, P.z + .08, WOOD, null, false, g);   // стойка
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = new THREE.Vector3(P.x + dx * .38, .1, P.z + dz * .38), b = new THREE.Vector3(P.x + dx * .07, .8, P.z + dz * .07);   // подкосы
+    rodBetween(g, a, b, .028, WOOD_D, 5) }
+  for (const y of [.3, 1.6, CR.top - .1]) mk(new THREE.BoxGeometry(.19, .04, .19), fe, P.x, y, P.z);   // железные хомуты
+  // стрела — своя группа, крутится вокруг стойки
+  const J = CR.jib; J.position.set(P.x, CR.top, P.z); g.add(J);
+  hbox(-.12, CR.arm + .08, -.05, .07, -.05, .05, WOOD, null, false, J);
+  rodBetween(J, new THREE.Vector3(.08, -.75, 0), new THREE.Vector3(CR.arm * .62, -.02, 0), .03, WOOD_D, 5);   // подкос стрелы
+  mk(new THREE.CylinderGeometry(.085, .085, .03, 10), fe2, CR.arm, -.04, 0, Math.PI / 2, 0, 0, J);          // шкив
+  mk(new THREE.BoxGeometry(.04, .12, .09), fe, CR.arm, .0, 0, 0, 0, 0, J);
+  mk(new THREE.CylinderGeometry(.1, .1, .05, 8), fe, 0, .1, 0, 0, 0, 0, J);                                // поворотный круг
+  // лебёдка: барабан с намотанной верёвкой вдоль x перед стойкой, колесо с ручкой со стороны Кирью
+  const W = new THREE.Group(); W.position.set(P.x - .14, .95, P.z); g.add(W); CR.win = W;
+  for (const z of [-.13, .13]) mk(new THREE.BoxGeometry(.18, .9, .04), WOOD_D, -.02, -.5, z, 0, 0, 0, W);   // щёчки
+  mk(new THREE.CylinderGeometry(.07, .07, .22, 10), M(0xb89a6a), 0, 0, 0, Math.PI / 2, 0, 0, W);          // барабан с верёвкой
+  const K = new THREE.Group(); K.position.set(-.12, 0, 0); W.add(K); CR.wheel = K;                       // колесо с ручкой — крутится вокруг оси x
+  mk(new THREE.TorusGeometry(.17, .018, 5, 14), fe, 0, 0, 0, 0, Math.PI / 2, 0, K);
+  for (let k = 0; k < 3; k++) mk(new THREE.BoxGeometry(.012, .34, .02), fe, 0, 0, 0, k * Math.PI / 3, 0, 0, K);
+  mk(new THREE.CylinderGeometry(.016, .016, .14, 6), WOOD_D, -.07, .17, 0, 0, 0, Math.PI / 2, K);         // ручка
+  g.traverse(o => { if (o.isMesh) o.userData.crane = true });
+  wall(P.x - .1, P.x + .1, 0, CR.top, P.z - .1, P.z + .1);       // вещи не проходят сквозь стойку
+}
+// верёвка: от шкива к крюку (или к земле под шкивом и по земле к крюку), лишнее — плоский моток
+const ROPE = M(0xb89a6a), ropeSeg = () => { const m = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, 1, 5), ROPE); m.castShadow = true; scene.add(m); return m };
+CR.rope = [ropeSeg(), ropeSeg(), ropeSeg()];                    // [0] — от барабана к стреле, [1], [2] — от шкива к крюку
+CR.coil = new THREE.Group(); scene.add(CR.coil);
+for (let k = 0; k < 4; k++) { const m = new THREE.Mesh(new THREE.TorusGeometry(.1 + k * .02, .013, 4, 14), ROPE); m.rotation.x = Math.PI / 2; m.position.y = .013 + k * .022; m.castShadow = true; CR.coil.add(m) }
+function ropeTo(m, a, b) { const v = new THREE.Vector3().subVectors(b, a), l = v.length(); m.visible = l > .01; if (!m.visible) return;
+  m.position.copy(a).addScaledVector(v, .5); m.scale.set(1, l, 1); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize()) }
+/* ---------- крюк и груз ---------- */
+function crSpawnHook(p) { const t = makeTrash('hook', p.x, p.y, p.z, 0, -1); t.hook = true; activate(t); CR.hook = t; return t }
+const crLoad = () => { if (CR.att && (!CR.att.t.body || !trash.includes(CR.att.t))) CR.att = null; return CR.att ? CR.att.t : CR.hook };
+function crEye() {                                               // точка, к которой привязана верёвка (проушина крюка или место крепления на грузе)
+  const t = crLoad(), b = t.body, lp = CR.att ? CR.att.lp : new CANNON.Vec3(0, .19 - t.com.y, 0), w = b.quaternion.vmult(lp);
+  return new THREE.Vector3(b.position.x + w.x, b.position.y + w.y, b.position.z + w.z);
+}
+function crCorners(t, pos, q) {                                  // углы коробки вещи в мире
+  const L = t.local, out = []; for (const x of [L.min.x, L.max.x]) for (const y of [L.min.y, L.max.y]) for (const z of [L.min.z, L.max.z]) { const v = q.vmult(new CANNON.Vec3(x, y, z)); out.push({ x: pos.x + v.x, y: pos.y + v.y, z: pos.z + v.z }) }
+  return out;
+}
+function crGround(cs, y) { let g = -Infinity; for (const c of cs) { const h = groundAt(c.x, c.z, y + .3); if (h !== null) g = Math.max(g, h) } return g }
+function crBlocked(cs) { for (const c of cs) { if (c.y < -.05 && solidAt(Math.floor(c.x), Math.floor(c.z), Math.floor(-c.y / BH))) return 'стенка ямы'; if (panSolid(c.x, c.y, c.z, .02)) return 'панель'; if (crHit(c.x, c.z, c.y)) return 'стойка' } return '' }
+function crSetKin(t, on) { const b = t.body; if (on) { b.type = CANNON.Body.KINEMATIC; b.collisionResponse = false; b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0) } else { b.type = CANNON.Body.DYNAMIC; b.collisionResponse = true; b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0); b.wakeUp() } b.updateMassProperties() }
+function stepCrane(dt) {
+  if (!CR.hook) return;
+  const W = CR.W, A = crA(W), L = crLen(W), th = crTh(W), t = crLoad(), b = t.body; CR.stuck = '';
+  if (CR.hook.held) { crDraw(A, L); CR.Wp = W; CR.ang = th; return }
+  const eye = crEye(), dist = A.distanceTo(eye), ctrl = b.type === CANNON.Body.KINEMATIC && !t.held;
+  if (!ctrl) {                                                   // лежит обычной вещью: верёвка натянулась — берём под управление
+    if (L < dist - .01) crSetKin(t, true);
+  }
+  if (b.type === CANNON.Body.KINEMATIC && !t.held) {
+    const hx = eye.x - A.x, hz = eye.z - A.z, hh = Math.hypot(hx, hz), q = b.quaternion;
+    if (hh > .12) {                                              // волочёт по дну к точке под шкивом
+      const need = dist - L; if (need <= .005) { crSetKin(t, false) } else {
+        const st = Math.min(hh - .1, need + .01), nx = b.position.x - hx / hh * st, nz = b.position.z - hz / hh * st;
+        const cs = crCorners(t, { x: nx, y: b.position.y, z: nz }, q), bot = Math.min(...cs.map(c => c.y)), g = crGround(cs, bot + .5);   // тянет по дну, через пороги и вещи — без задержек
+        b.position.set(nx, b.position.y + (g > -Infinity ? Math.max(0, g - bot) : 0), nz) } }
+    else {                                                       // висит под шкивом
+      let nq = q; if (Math.abs(th - CR.ang) > 1e-5 && Math.abs(CR.ang - CR.thI) > 1e-4) {   // стрела поворачивает — груз доворачивается длинной стороной вдоль края ямы (так ляжет у лестницы)
+        const ax = q.vmult(new CANNON.Vec3(1, 0, 0)), az = q.vmult(new CANNON.Vec3(0, 0, 1)), L = t.local, lx = (L.max.x - L.min.x) * Math.hypot(ax.x, ax.z), lz = (L.max.z - L.min.z) * Math.hypot(az.x, az.z);
+        const w = lx >= lz ? ax : az, cur = Math.atan2(w.z, w.x); let need = -cur; need = Math.atan2(Math.sin(2 * need), Math.cos(2 * need)) / 2;   // вдоль x (в любую сторону)
+        const f = Math.min(1, Math.abs(th - CR.ang) / Math.abs(CR.ang - CR.thI)); nq = new CANNON.Quaternion().setFromEuler(0, -need * f, 0).mult(q) }
+      const lp = CR.att ? CR.att.lp : new CANNON.Vec3(0, .19 - t.com.y, 0), up0 = nq.vmult(lp);
+      if (up0.length() > .02) { const u = new THREE.Vector3(up0.x, up0.y, up0.z).normalize(), dq = new THREE.Quaternion().setFromUnitVectors(u, new THREE.Vector3(0, 1, 0)),   // висит: середина — под точкой крепления, понемногу выравнивается
+        cq = new THREE.Quaternion(nq.x, nq.y, nq.z, nq.w), tq = dq.clone().multiply(cq); cq.slerp(tq, .15); nq = new CANNON.Quaternion(cq.x, cq.y, cq.z, cq.w) }
+      const w = nq.vmult(lp);
+      const pos = { x: A.x - w.x, y: A.y - L - w.y, z: A.z - w.z };
+      if (pos.y < .3) { const cs0 = crCorners(t, pos, nq); let dx = 0, dz = 0;   // в яме: вещь держим внутри ямы (сдвигаем от стенок), поднимается без задержек
+        const x0 = Math.min(...cs0.map(c => c.x)), x1 = Math.max(...cs0.map(c => c.x)), z0 = Math.min(...cs0.map(c => c.z)), z1 = Math.max(...cs0.map(c => c.z));
+        if (x0 < PIT0 + .03) dx = PIT0 + .03 - x0; else if (x1 > PIT1 - .03) dx = PIT1 - .03 - x1; if (z0 < PIT0 + .03) dz = PIT0 + .03 - z0; else if (z1 > PIT1 - .03) dz = PIT1 - .03 - z1;
+        pos.x += dx; pos.z += dz }
+      const cs = crCorners(t, pos, nq), bot = Math.min(...cs.map(c => c.y)), g = crGround(cs, bot);
+      if (bot <= g + .005 && L >= CR.lastL - 1e-6) { b.position.set(pos.x, pos.y + (g - bot), pos.z); b.quaternion.copy(nq); crSetKin(t, false) }   // опустили до земли — лёг
+      else if (bot <= g + .005) { b.position.set(pos.x, pos.y + (g - bot), pos.z); b.quaternion.copy(nq) }   // ещё на земле — оторвётся, как только верёвка подтянет выше
+      else { b.position.set(pos.x, pos.y, pos.z); b.quaternion.copy(nq) } }
+  }
+  if (CR.stuck && CR.W < CR.Wp) { CR.W = CR.Wp; if (!CR.stuckT) { CR.stuckT = 1; toast('Не поднять: ' + CR.stuck, 1); haptic('warn') } } else if (!CR.stuck) CR.stuckT = 0;
+  if (CR.att) { const h = CR.hook.body, e = crEye(); crSetKinQuiet(CR.hook); h.position.set(e.x, e.y - (.19 - CR.hook.com.y), e.z); h.quaternion.set(0, 0, 0, 1) }
+  CR.Wp = CR.W; CR.ang = crTh(CR.W); CR.lastL = crLen(CR.W); crDraw(crA(CR.W), crLen(CR.W));
+}
+function crSetKinQuiet(t) { const b = t.body; if (b.type !== CANNON.Body.KINEMATIC) { b.type = CANNON.Body.KINEMATIC; b.updateMassProperties() } b.collisionResponse = false; b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0) }
+function crDraw(A, L) {
+  CR.jib.rotation.y = -crTh(CR.W);
+  ropeTo(CR.rope[0], new THREE.Vector3(CR.post.x - .14, 1.02, CR.post.z), new THREE.Vector3(CR.post.x - .1, CR.top, CR.post.z));
+  const e = CR.hook.held ? new THREE.Vector3().copy(CR.hook.g.position).add(new THREE.Vector3(0, .19, 0)) : crEye(), dist = A.distanceTo(e), slack = L - dist;
+  CR.coil.visible = false;
+  if (slack > .1) {                                              // провисла: вниз под шкив, по земле к крюку, остаток — мотком
+    const g = groundAt(A.x, A.z, A.y), G = new THREE.Vector3(A.x, g === null ? e.y : Math.max(g, Math.min(e.y, A.y - .2)), A.z), path = A.distanceTo(G) + G.distanceTo(e);
+    if (path <= L) { ropeTo(CR.rope[1], A, G); ropeTo(CR.rope[2], G, e); const rest = L - path;
+      if (rest > .15 && g !== null) { CR.coil.visible = true; CR.coil.position.set(A.x + .12, g, A.z + .05); CR.coil.children.forEach((m, k) => m.visible = rest > .15 + k * .7) }
+      return } }
+  ropeTo(CR.rope[1], A, e); CR.rope[2].visible = false;
+}
+/* ---------- зацепить, отцепить, держать ---------- */
+function crAttach(t) {                                           // крюк в руках → за вещь (за верх её коробки)
+  if (!t || t === CR.hook || t.mounted || t.inBag || t.kz || !t.body) return false;
+  const h = CR.hook; h.held = false; CH.held = null; CH.grip = null;
+  const L = t.local, top = new THREE.Vector3(0, L.max.y, 0), inv = new THREE.Quaternion(t.body.quaternion.x, t.body.quaternion.y, t.body.quaternion.z, t.body.quaternion.w).invert();
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(inv); let best = null, bd = -Infinity;   // точка на коробке, которая сейчас выше всех — над серединой
+  for (const p of [[0, L.max.y, 0], [0, L.min.y, 0], [L.max.x, 0, 0], [L.min.x, 0, 0], [0, 0, L.max.z], [0, 0, L.min.z]]) { const v = new THREE.Vector3(...p), s = v.dot(up); if (s > bd) { bd = s; best = v } }
+  CR.att = { t, lp: new CANNON.Vec3(best.x, best.y, best.z) }; crSetKinQuiet(h); haptic('medium'); toast('Зацепил: ' + TYPES[t.type].name.toLowerCase() + '. Теперь — наверх, к лебёдке', 1); return true;
+}
+function crDetach(here) {                                        // крюк с груза — в руки (или рядом)
+  if (!CR.att) return; const t = CR.att.t; CR.att = null; if (t.body && t.body.type === CANNON.Body.KINEMATIC && !t.held) crSetKin(t, false);
+  const h = CR.hook; h.body.collisionResponse = true; crSetKin(h, false);
+}
+function crTakeHook() {                                          // перчаткой — крюк в руки
+  if (CR.att) crDetach(); const h = CR.hook; crSetKin(h, false); h.body.collisionResponse = true; grabItem(h);
+}
+function crRopeOk(x, y, z) { return !CR.hook || !CR.hook.held || crA(CR.W).distanceTo(new THREE.Vector3(x, y + .9, z)) <= crLen(CR.W) + .02 }   // с крюком в руках — не дальше верёвки
+/* ---------- лебёдка: Кирью крутит, жест по кругу на экране ---------- */
+const crankEl = document.createElement('div'); crankEl.id = 'crank'; crankEl.hidden = true;
+crankEl.innerHTML = '<div class="ck-ring"><div class="ck-knob"></div><div class="ck-lab"></div><div class="ck-hint">↻ опустить · ↺ поднять</div></div><button class="ck-off" type="button">Отойти</button>';
+document.body.appendChild(crankEl);
+{ const st = document.createElement('style'); st.textContent = `#crank{position:fixed;inset:0;z-index:40;touch-action:none;user-select:none}
+#crank .ck-ring{position:absolute;left:50%;top:62%;width:min(64vw,300px);height:min(64vw,300px);transform:translate(-50%,-50%);border-radius:50%;box-shadow:inset 0 0 0 10px rgba(233,240,238,.18),0 0 0 2px rgba(0,0,0,.35);background:radial-gradient(circle,rgba(16,20,31,.15) 55%,rgba(16,20,31,.45) 56%)}
+#crank .ck-knob{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px;border-radius:50%;background:#e9f0ee;box-shadow:0 2px 0 #10141f}
+#crank .ck-lab{position:absolute;left:12%;right:12%;top:30%;text-align:center;font:800 17px ui-monospace,Menlo,Consolas,monospace;color:#ffe08a;text-shadow:0 2px 0 #10141f}
+#crank .ck-hint{position:absolute;left:0;right:0;top:62%;text-align:center;font:600 12px system-ui,sans-serif;color:#e9f0ee;opacity:.8}
+#crank .ck-off{position:absolute;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:10px 22px;font:800 15px system-ui,sans-serif;color:#10141f;background:#e9f0ee;border:0;border-radius:2px;box-shadow:0 3px 0 #6a7478}`;
+  document.head.appendChild(st) }
+const ckRing = crankEl.querySelector('.ck-ring'), ckKnob = crankEl.querySelector('.ck-knob'), ckLab = crankEl.querySelector('.ck-lab');
+const CK = { id: null, a: 0, turn: 0, tick: 0 };
+const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c };
+function crLabel() {
+  const W = CR.W, t = crLoad(), loaded = !!CR.att, nm = loaded ? TYPES[CR.att.t.type].name : 'Крюк', rest = t.body.type !== CANNON.Body.KINEMATIC;
+  if (W < -CR.WS) return rest ? (loaded ? 'Груз на земле' : 'Крюк на земле') : (loaded ? 'Опускаю груз' : 'Опускаю крюк');
+  if (W < 0) return 'Поворачиваю стрелу';
+  const e = crEye(), n = Math.max(0, Math.floor(-e.y / BH + .02));
+  if (!n) return loaded ? nm + ': над ямой' : 'Крюк над ямой';
+  const s = n + ' ' + plural(n, 'слой', 'слоя', 'слоёв');
+  return loaded ? nm + ': ' + s + (rest ? ' — лежит' : '') : 'Крюк опущен на ' + s + (rest ? ' — лежит' : '');
+}
+function crTurn(dA) {                                            // dA — поворот ручки (рад, по часовой на экране — плюс): по часовой опускаем
+  const heavy = CR.att && TYPES[CR.att.t.type].mass > 6, per = (heavy ? .7 : CR.att ? 1 : 1.5) * BH / (Math.PI * 2);
+  let W = CR.W + dA * per; const t = crLoad();
+  if (W < CR.W && CR.W < -CR.WS && t.body.type !== CANNON.Body.KINEMATIC) W = CR.W;   // внизу под стрелой уже лежит — дальше некуда
+  if (crLen(W) > crMaxL() && W > CR.W) { W = CR.W; if (!CK.end) { CK.end = 1; toast('Верёвка вся размотана', 0) } } else CK.end = 0;
+  CR.W = W; CK.turn += dA; CR.wheel.rotation.x = -CK.turn;
+  const k = Math.floor(CK.turn / (Math.PI / 4)); if (k !== CK.tick) { CK.tick = k; haptic('light') }
+}
+function crGrip() { const hx = Math.sin(CK.turn) * .17, hy = .95 + Math.cos(CK.turn) * .17; CR.grip = [[hx - .03, hy, .3], [hx + .03, hy, .3]] }   // обе руки на ручке, ручка ходит по кругу
+function enterWinch() {
+  if (CH.held) { toast('Сначала отпусти ' + TYPES[CH.held.type].name.toLowerCase(), 0); return }
+  CH.state = 'winch'; CH.x = CR.kw.x; CH.z = CR.kw.z; CH.y = 0; CH.face.set(1, 0, 0); CH.moving = false;
+  crankEl.hidden = false; ckLab.textContent = crLabel(); haptic('light');
+  if (!CR.hint) { CR.hint = true; toast('Крути по кругу: по часовой — опустить крюк, против — поднять', 1) }
+}
+function leaveWinch() { crankEl.hidden = true; CK.id = null; if (CH.state === 'winch') { CH.state = 'walk'; CR.grip = null } saveGame() }
+crankEl.querySelector('.ck-off').addEventListener('click', leaveWinch);
+crankEl.addEventListener('pointerdown', e => { if (e.target.closest('.ck-off')) return; CK.id = e.pointerId; const r = ckRing.getBoundingClientRect(); CK.a = Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)); crankEl.setPointerCapture(e.pointerId) });
+crankEl.addEventListener('pointermove', e => { if (e.pointerId !== CK.id) return; const r = ckRing.getBoundingClientRect(), a = Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2));
+  let d = a - CK.a; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; CK.a = a; if (Math.abs(d) < 1.2) crTurn(d) });   // на экране y вниз: по часовой — угол растёт
+crankEl.addEventListener('pointerup', e => { if (e.pointerId === CK.id) CK.id = null });
+crankEl.addEventListener('pointercancel', e => { if (e.pointerId === CK.id) CK.id = null });
+function stepWinch(dt, ix, iy) {                                 // стоит у лебёдки: ручка в руках, надпись
+  CH.x = CR.kw.x; CH.z = CR.kw.z; CH.y = 0; CH.face.set(1, 0, 0); crGrip();
+  const a = CK.turn - Math.PI / 2; ckKnob.style.left = (50 + Math.cos(a) * 42) + '%'; ckKnob.style.top = (50 + Math.sin(a) * 42) + '%';   // ручка бегает по кольцу за пальцем
+  ckLab.textContent = crLabel();
+  if (Math.abs(ix) + Math.abs(iy) > .5) leaveWinch();            // пошёл с клавиатуры — отошёл
+}
+/* ---------- сохранение ---------- */
+function crSave() {
+  if (!CR.hook) return null; const h = CR.hook.body.position;
+  return { W: +CR.W.toFixed(3), h: [r3(h.x), r3(h.y), r3(h.z)], a: CR.att ? [CR.att.t.type, r3(CR.att.t.body.position.x), r3(CR.att.t.body.position.y), r3(CR.att.t.body.position.z), r3(CR.att.lp.x), r3(CR.att.lp.y), r3(CR.att.lp.z)] : null };
+}
+function crLoadSave(s) {                                         // после вещей участка
+  CR.W = s && isFinite(s.W) ? s.W : -CR.WS; CR.Wp = CR.W; CR.ang = crTh(CR.W); CR.lastL = crLen(CR.W);
+  const A = crA(CR.W), L = crLen(CR.W), hp = s && s.h ? { x: s.h[0], y: s.h[1], z: s.h[2] } : { x: A.x, y: A.y - L - .1, z: A.z };
+  crSpawnHook(hp); crSetKin(CR.hook, false);
+  if (s && s.a) { let best = null, bd = .45; for (const t of trash) { if (t.type !== s.a[0] || !t.body || t.hook) continue; const dd = Math.hypot(t.body.position.x - s.a[1], t.body.position.y - s.a[2], t.body.position.z - s.a[3]); if (dd < bd) { bd = dd; best = t } }
+    if (best) { CR.att = { t: best, lp: new CANNON.Vec3(s.a[4], s.a[5], s.a[6]) }; crSetKinQuiet(CR.hook) } }
+  if (!s) crSetKin(CR.hook, true);                                // новый участок: крюк поднят
 }
 /* ---------- стол и сам Кудзуя-сан на левой стенке, у дальнего края прохода ----------
    стол массивный, квадратный, из тех же тёмных досок, что и дом; на столешнице — физика: вещь, положенная на стол, лежит.
@@ -3173,7 +3711,7 @@ function bagLay() {
   const sx = Math.cos(BAG.a), sz = -Math.sin(BAG.a), hw = BAG.SW / 2 + .1, hd = BAG.SD / 2 + .1;
   const under = (x, z) => { const dx = x - BAG.c.x, dz = z - BAG.c.z; return Math.abs(dx * sx + dz * sz) < hw && Math.abs(dx * f.x + dz * f.z) < hd };
   const taken = [];
-  for (const t of trash) { if (!t.active || !t.body || t.held || t.mounted || t.kz || TYPES[t.type].heavy) continue;
+  for (const t of trash) { if (!t.active || !t.body || t.held || t.mounted || t.kz || t.hook || TYPES[t.type].heavy) continue;
     const p = t.body.position; if (Math.abs(p.y - BAG.y0) > .8 || !under(p.x, p.z)) continue;
     let best = null;                                              // кольцами вокруг плаща: ровный пол той же высоты, не под плащом, не у ног Кирью
     for (let r = .15; r < 1.6 && !best; r += .15) for (let k = 0; k < 24; k++) { const b = k * Math.PI / 12, u = Math.cos(b) * (hw + r), v = Math.sin(b) * (hd + r);
@@ -3301,7 +3839,7 @@ function solidPt(x, y, z) {                                      // есть л�
 const _bray = new THREE.Raycaster();
 function meshHit(T, P, skip) {                                   // дом, лестницы, стеллаж, стол, лавка — по настоящей геометрии
   const d = P.clone().sub(T), L = d.length(); _bray.set(T, d.divideScalar(L)); _bray.near = skip; _bray.far = L;
-  const h = _bray.intersectObjects([houseG, KIT.g, KZ.g, shopG], true).find(h => h.object.visible); return h ? h.distance : Infinity;
+  const h = _bray.intersectObjects([houseG, KIT.g, KZ.g, shopG, PANG], true).find(h => h.object.visible); return h ? h.distance : Infinity;
 }
 function bagLos(T, P, skip = .35) {                              // от цели до камеры ничего нет
   const d = P.clone().sub(T), L = d.length(), n = Math.ceil(L / .08);
@@ -3355,7 +3893,7 @@ function bagHide(c, dt) {
   if (BAG.g.visible) { const ca = Math.cos(BAG.a), sa = Math.sin(BAG.a);
     for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) { const x = u * BAG.SW / 2, z = v * BAG.SD / 2; pts.push(new THREE.Vector3(BAG.c.x + x * ca + z * sa, y0 + .1, BAG.c.z - x * sa + z * ca)) } }
   for (const p of pts) { const d = c.position.clone().sub(p), L = d.length(); _bray.set(p, d.divideScalar(L)); _bray.near = .2; _bray.far = L;
-    for (const h of _bray.intersectObjects([houseG, KIT.g, KZ.g, shopG], true)) if (h.object.isMesh) BHID.set(h.object, .4) }
+    for (const h of _bray.intersectObjects([houseG, KIT.g, KZ.g, shopG, PANG], true)) if (h.object.isMesh) BHID.set(h.object, .4) }
   bagHideStep(dt);
 }
 function bagHideStep(dt) { for (const [m, t] of BHID) { if (t - dt <= 0) { m.visible = true; BHID.delete(m) } else { BHID.set(m, t - dt); m.visible = false } } }
@@ -3482,46 +4020,64 @@ function bagLight() {
   for (const it of BAG.items) { if (!it.t.base) it.t.base = new Map(); dimGroup(it.t.g, br, it.t.base); it.t.br = br }
 }
 
-/* ---------- по лестнице: хват снизу, лазание, вылезание наверх; сверху — разворот и спуск ----------
+/* ---------- по лестнице: хват снизу, лазание, вылезание наверх; сверху — разворот и спуск; сбоку — с панели на лестницу и обратно ----------
    фазы: grab (снизу берётся за ступеньки), climb (вверх-вниз джойстиком; отпустил — встаёт на ближайшую ступеньку),
-   over (руки на край, колено на край, встал), mount (сверху: развернулся, спустил ноги — over задом наперёд), off (сошёл на дно) */
-const ladChain = (s, k) => { let z = 0; while (LADS.has(ladKey(s, k, z))) z++; return z };   // сколько блоков подряд от верха с лестницей
-function ladFrom(ad) {                                           // упёрлись джойстиком (ad — куда): в лестницу снизу или в край над лестницей сверху
-  const a = charCell();
-  if (a >= 0) { const [ci, cj] = ACT[a]; let s = null, k = 0;
-    if (ci === PIT0 && ad.x < -.5) { s = 'L'; k = cj } else if (cj === PIT0 && ad.z < -.5) { s = 'R'; k = ci }
-    for (let z = 0; s && z < d[a]; z++) if (LADS.has(ladKey(s, k, z))) return { s, k, from: 'bottom' };
+   over (руки на край, колено на край, встал), mount (сверху: развернулся, спустил ноги — over задом наперёд), off (сошёл на дно или панель),
+   side (с лестницы вбок на панель), sideOn (с панели вбок на лестницу), sling (вещь из рук — на бок), place (вешает лестницу с бока).
+   Все колонны (у стенки и у панелей) — по одним правилам: см. ladRun в 12_ladders.js */
+function ladCols() { const ids = new Set(); for (const t of LADS.values()) ids.add(t.lc); return [...ids].map(colById) }
+function ladSideRung(C) {                                        // стоит сбоку от колонны: ступенька на уровне ног (u) или null
+  const u = Math.round(CH.y / LAD.S + .5), zr = Math.floor((.5 - u) / 3); if (!segHas(C, zr)) return null;
+  const R = ladRun(C, zr), top = R.uMax !== null ? R.uMax : R.uOv - 1, uu = Math.max(R.uBot, Math.min(top, u));
+  return Math.abs((uu - .5) * LAD.S - CH.y) < .45 ? uu : null;
+}
+function ladWhere(C, ad) {                                       // откуда можно взяться за колонну C (ad — куда упёрлись; null — тап): 'bottom' | 'top' | 'side' | 'short' | null
+  if (C.a < 0) return null;
+  const zf = Math.round(-CH.y / BH), onLvl = Math.abs(CH.y + zf * BH) < .05;
+  const dx = CH.x - C.px, dz = CH.z - C.pz, s = dx * C.n.x + dz * C.n.z, lt = dx * C.t.x + dz * C.t.z, lat = Math.abs(lt);
+  const push = ad ? ad.x * C.n.x + ad.z * C.n.z : 0, pt = ad ? (ad.x * C.t.x + ad.z * C.t.z) * -Math.sign(lt) : 0;
+  if (lat < .5 && s > 0 && s < .95 && (!ad || push < -.5)) {     // снизу: стоит перед лестницей на дне или на панели
+    if (segHas(C, zf - 1)) return 'bottom';
+    const [ci, cj] = ACT[C.a]; for (let z = zf - 2; z >= Math.max(0, zf - 4); z--) { if (PANELS.has(panKey(ci, cj, z + 1))) break; if (segHas(C, z)) return 'short' }   // висит выше и не достаёт
     return null }
-  if (Math.abs(CH.y) > .05) return null;
-  let s = null, k = 0;
-  if (ad.x > .5 && CH.x > 1.2 && CH.x < PIT0) { s = 'L'; k = Math.floor(CH.z) } else if (ad.z > .5 && CH.z > 1.2 && CH.z < PIT0) { s = 'R'; k = Math.floor(CH.x) }
-  return s && k >= PIT0 && k < PIT1 && LADS.has(ladKey(s, k, 0)) && d[ladCol(s, k).a] > 0 ? { s, k, from: 'top' } : null;
+  if (lat < .5 && s < 0 && s > -.8 && (!ad || push > .5) && onLvl && segHas(C, zf) && !segHas(C, zf - 1)) return 'top';   // сверху: край над верхом цепочки
+  if (s > .05 && s < .8 && lat > .45 && lat < 1.3 && (!ad || pt > .5) && ladSideRung(C) !== null) return 'side';   // сбоку: с соседней клетки (с панели) к лестнице
+  return null;
 }
-function tryLadder(s, k, from) {   // снизу — только по полной цепочке; сверху — по цепочке от верха
-  const lad = CH.held && CH.held.type === 'ladder';
-  if (CH.held && !(lad && from === 'bottom')) { toast(lad ? 'С лестницей в руках — только снизу' : 'С вещью в руках по лестнице не залезть', 1); return false }
-  const C = ladCol(s, k), dd = d[C.a]; if (C.a < 0 || dd < 1) return false;
-  if (from === 'bottom') {
-    if (ladBottomTop(s, k) === null) { toast('Нижней лестницы не хватает — до неё не дотянуться', 1); return false }
-    const u0 = -3 * dd + 1;
-    if (lad) { const t = CH.held; t.held = false; CH.held = null;
-      ladStart(C, 'sling', { u0, y1: (u0 - .5) * LAD.S, side: 'bottom', carry: false, sl: { p0: t.g.position.clone(), q0: t.g.quaternion.clone() } }); removeTrash(t) }
-    else ladStart(C, 'grab', { u0, y1: (u0 - .5) * LAD.S, side: 'bottom' });
-    haptic('light'); return true;
-  }
-  const u0 = Math.max(-3, -3 * dd + 1, -(3 * (Math.min(ladChain(s, k), dd) - 1) + 2)); ladStart(C, 'mount', { u0, yTop: CH.y, y0: (u0 - .5) * LAD.S, h3: -.25, side: 'top' }); haptic('light'); return true;
+function ladFrom(ad) {                                           // упёрлись джойстиком (ad — куда): в какую лестницу и откуда → { C, from }
+  let best = null, bd = 9;
+  for (const C of ladCols()) { const w = ladWhere(C, ad); if (!w) continue;
+    const dx = CH.x - C.px, dz = CH.z - C.pz, dd = Math.hypot(dx, dz) + (w === 'short' ? 5 : 0); if (dd < bd) { bd = dd; best = { C, from: w } } }
+  return best;
 }
+function tryLadder(C, from) {   // взяться за лестницу: снизу, сверху или сбоку; лестницу или панель из рук — на бок на ремень
+  if (typeof C === 'string') C = ladCol(C, from), from = arguments[2];   // tryLadder(s, k, from) — по-старому, для стенки
+  if (from === 'short') { toast('Лестница не достаёт до низа — повесь ещё одну снизу', 1); return false }
+  const H = CH.held, lad = H && (H.type === 'ladder' || H.type === 'panel');
+  if (H && !lad) { toast(H.hook ? 'С крюком не залезть — отпусти его' : 'С вещью в руках по лестнице не залезть', 1); return false }
+  if (C.a < 0) return false;
+  const zf = Math.round(-CH.y / BH); let o;
+  if (from === 'bottom') { if (!segHas(C, zf - 1)) return false; const u0 = -3 * zf + 1; o = { ph: 'grab', u0, zr: zf - 1, zb: zf, y1: (u0 - .5) * LAD.S } }
+  else if (from === 'top') { const R = ladRun(C, zf), u0 = Math.max(R.uOv, R.uBot); o = { ph: 'mount', u0, zr: zf, zb: R.zb, yTop: CH.y, y0: (u0 - .5) * LAD.S, h3: -.25 } }
+  else { const u0 = ladSideRung(C); if (u0 === null) return false; const zr = Math.floor((.5 - u0) / 3); o = { ph: 'sideOn', u0, zr, zb: ladRun(C, zr).zb, y1: (u0 - .5) * LAD.S } }
+  o.side = from;
+  if (lad) { H.held = false; CH.held = null; ladStart(C, 'sling', Object.assign(o, { next: o.ph, carry: null, cty: H.type, sl: { p0: H.g.position.clone(), q0: H.g.quaternion.clone() } })); removeTrash(H) }
+  else ladStart(C, o.ph, o);
+  haptic('light'); return true;
+}
+const nuSettled = L => Math.abs(L.u - Math.round(L.u)) < .02;   // стоит на ступеньке, не в движении
 function ladStart(C, ph, o) {
   CH.state = 'ladder'; CH.anim = null; CH.lt = 0; CH.yd = CH.y; CH.swing = 0;
-  CH.lad = Object.assign({ C, ph, t: 0, x0: CH.x, z0: CH.z, y0: CH.y, u: o.u0, dir: 1 }, o); CH.face.copy(C.n).negate();
+  CH.lad = Object.assign({ C, t: 0, x0: CH.x, z0: CH.z, y0: CH.y, u: o.u0, dir: 1 }, o, { ph }); CH.face.copy(C.n).negate();
 }
 function ladTap(t) {                                             // тап по повешенной лестнице
   if (CH.state !== 'walk') return;
-  if (tool === 'glove' && !CH.held) { if (ladReach(ladFace(t.ls, t.lk, t.lz))) takeLadder(t); else toast('Не дотянуться до лестницы', 0); return }
-  const C = ladCol(t.ls, t.lk), a = charCell();
-  if (CH.held && !(CH.held.type === 'ladder' && a >= 0 && a === C.a)) { if (CH.held.type === 'ladder') toast(LAD_WHY.busy, 0); else busy(); return }
-  if (a >= 0 && a === C.a) { tryLadder(t.ls, t.lk, 'bottom'); return }
-  if (a < 0 && Math.abs(CH.y) < .05) { const [x, z] = C.at(-.3); if (Math.hypot(CH.x - x, CH.z - z) < .7) { tryLadder(t.ls, t.lk, 'top'); return } }
+  const C = colById(t.lc);
+  if (tool === 'glove' && !CH.held) { if (ladReach(segPose(C, t.lz))) takeLadder(t); else toast('Не дотянуться до лестницы', 0); return }
+  const w = ladWhere(C, null);
+  if (CH.held && !(CH.held.type === 'ladder' || CH.held.type === 'panel')) { busy(); return }
+  if (w) { tryLadder(C, w); return }
+  if (CH.held && CH.held.type === 'ladder') { toast(ladAhead() ? 'Повесить — тап по подсвеченному месту' : 'Подойди к лестнице', 0); return }
   toast('Подойди к лестнице', 0);
 }
 function ladOverRoot(L, k) {                                     // путь корня при вылезании: [от стенки, высота]
@@ -3531,38 +4087,55 @@ function ladOverRoot(L, k) {                                     // путь к�
   const e = sm01((k - .62) / .38); return [lerp(.1, L.h3, e), lerp(L.yTop - .45, L.yTop, e)];
 }
 function ladPut(L, h, y, yd = y) { const [x, z] = L.C.at(h); CH.x = x; CH.z = z; CH.y = y; CH.yd = yd }
-function ladPose(L, ph, k) { L.pose = { ph, k, u: L.u, u0: L.u0, y: CH.yd, h: (L.C.s === 'L' ? CH.x : CH.z) - PIT0, S: LAD.S, topU: L.topU || 0, hold: L.hold || null } }
+function ladPose(L, ph, k) { L.pose = { ph, k, u: L.u, u0: L.u0, y: CH.yd, h: (CH.x - L.C.px) * L.C.n.x + (CH.z - L.C.pz) * L.C.n.z, S: LAD.S, topU: L.topU || 0, hold: L.hold || null } }
 const toRoot = p => { const dx = p.x - CH.x, dy = p.y - CH.yd, dz = p.z - CH.z, c = Math.cos(CH.yaw), sn = Math.sin(CH.yaw); return [dx * c - dz * sn, dy, dx * sn + dz * c] };   // мир → координаты Кирью
 function ladEnd() { const L = CH.lad; CH.state = 'walk'; CH.lad = null; CH.t = 0; CH.lt = 0;
-  if (L && L.carry) { const t = makeTrash('ladder', CH.x + CH.face.x * .35, CH.y + 1, CH.z + CH.face.z * .35, CH.yaw, -1); activate(t); grabItem(t) } }
+  if (L && L.carry) { const t = makeTrash(L.carry, CH.x + CH.face.x * .35, CH.y + 1, CH.z + CH.face.z * .35, CH.yaw, -1); activate(t); grabItem(t) } }
 function ladOver(L, u0) {
-  const [ex, ez] = L.C.at(-.42), g = groundAt(ex, ez, .3);
+  const g = ladExitY(L.C, ladRun(L.C, L.zr).zt);
   Object.assign(L, { ph: 'over', t: 0, u0, u: u0, y0: CH.y, yTop: g === null ? 0 : g, h3: -.42 });
 }
-function stepLadder(dt, iy) {
+function stepLadder(dt, iy, ix = 0) {
   const L = CH.lad, C = L.C, S = LAD.S; CH.face.copy(C.n).negate(); CH.moving = false;
   if (L.ph === 'sling') {                                       // закидывает лестницу на левый бок на ремень
-    L.t += dt / .55; const k = Math.min(1, L.t), SL = KIRYU.sideLad.userData.inner;
-    if (!LAD.tmp) { const g = new THREE.Group(); TYPES.ladder.build(g); mergeParts(g); g.traverse(o => { if (o.isMesh) o.castShadow = true }); dimGroup(g, Math.max(.15, CH.br || 1), new Map()); scene.add(g); LAD.tmp = { g } }
+    L.t += dt / .55; const k = Math.min(1, L.t), SL = (L.cty === 'panel' ? SIDEPAN : KIRYU.sideLad).userData.inner;
+    if (!LAD.tmp) { const g = new THREE.Group(); TYPES[L.cty].build(g); if (L.cty === 'panel') g.children.forEach(o => o.scale.multiplyScalar(.72)); mergeParts(g); g.traverse(o => { if (o.isMesh) o.castShadow = true }); dimGroup(g, Math.max(.15, CH.br || 1), new Map()); scene.add(g); LAD.tmp = { g } }
     SL.updateWorldMatrix(true, false); const p1 = new THREE.Vector3(), q1 = new THREE.Quaternion(); SL.getWorldPosition(p1); SL.getWorldQuaternion(q1);
     const e = sm01(k); LAD.tmp.g.position.lerpVectors(L.sl.p0, p1, e).y += .2 * Math.sin(Math.PI * e); LAD.tmp.g.quaternion.slerpQuaternions(L.sl.q0, q1, e);
     ladPose(L, 'grab', 0);
-    if (k < 1) return;
-    scene.remove(LAD.tmp.g); LAD.tmp = null; L.carry = true; L.ph = 'grab'; L.t = 0; haptic('light'); return;
+    if (k < 1) return;   // дальше — куда собирался: хват снизу, спуск сверху или шаг сбоку
+    scene.remove(LAD.tmp.g); LAD.tmp = null; L.carry = L.cty; L.ph = L.next || 'grab'; L.t = 0; haptic('light'); return;
+  }
+  if (L.ph === 'sideOn') {                                      // с панели (сбоку) — шаг на лестницу
+    L.t += dt / .45; const k = Math.min(1, L.t), e = sm01(k), [tx, tz] = C.at(LAD.OFF);
+    CH.x = lerp(L.x0, tx, e); CH.z = lerp(L.z0, tz, e); CH.y = CH.yd = lerp(L.y0, L.y1, e) + .12 * Math.sin(Math.PI * k);
+    if (k < 1) { ladPose(L, 'off', 1 - k); return }
+    CH.y = CH.yd = L.y1; L.ph = 'climb'; L.u = L.u0;
   }
   if (L.ph === 'grab') {
     L.t += dt / .65; const k = Math.min(1, L.t), e = sm01(k / .4), [tx, tz] = C.at(LAD.OFF);
     CH.x = lerp(L.x0, tx, e); CH.z = lerp(L.z0, tz, e); CH.y = CH.yd = lerp(L.y0, L.y1, sm01((k - .35) / .65));
     if (k < 1) { ladPose(L, 'grab', k); return }
-    if (L.u0 >= -3) ladOver(L, L.u0); else { L.ph = 'climb'; L.u = L.u0 }
+    const R = ladRun(C, L.zr); if (R.ex && L.u0 >= R.uOv) ladOver(L, L.u0); else { L.ph = 'climb'; L.u = L.u0 }
   }
   if (L.ph === 'climb') {
     let c = -iy; c = Math.abs(c) > .35 ? Math.sign(c) : 0;
     if (c) L.dir = c;
-    const dd = d[C.a], uLow = -3 * dd + 1, ch = ladChain(C.s, C.k), full = ch >= dd, zt = ladBottomTop(C.s, C.k);
-    const uBot = L.side === 'bottom' || full ? uLow : -(3 * (Math.min(ch, dd) - 1) + 2);
-    const uMax = !full && L.side === 'bottom' && zt !== null ? Math.max(uLow, -3 * zt - 4) : null;   // по неполной цепочке снизу — до её верха
-    L.topU = uMax === null ? 0 : -3 * zt;
+    const sd = !c && nuSettled(L) && panLadStep(ix);              // вбок на висящую рядом панель
+    if (sd) { Object.assign(L, { ph: 'side', t: 0, sd: { x0: CH.x, z0: CH.z, y0: CH.yd, ...sd } }); CH.face.set(sd.x - CH.x, 0, sd.z - CH.z).normalize(); haptic('light') }
+  }
+  if (L.ph === 'side') {                                        // шаг с лестницы вбок на панель
+    L.t += dt / .45; const k = Math.min(1, L.t), e = sm01(k), S0 = L.sd;
+    CH.x = lerp(S0.x0, S0.x, e); CH.z = lerp(S0.z0, S0.z, e); CH.y = CH.yd = lerp(S0.y0, S0.y, e) + .14 * Math.sin(Math.PI * k);
+    CH.face.set(S0.x - S0.x0, 0, S0.z - S0.z0).normalize();
+    if (k >= 1) { CH.y = CH.yd = S0.y; ladEnd(); CH.land = .08; return }
+    ladPose(L, 'off', k); return;
+  }
+  if (L.ph === 'climb') {
+    let c = -iy; c = Math.abs(c) > .35 ? Math.sign(c) : 0;
+    const R = ladRun(C, L.zr), uBot = R.uBot, uMax = R.uMax, zt = R.zt;   // выше вылезти некуда — до верха цепочки
+    const hang = !R.base && L.carry === 'ladder' && !segOk(C, R.zb, true);   // внизу пусто, но на боку лестница — висит, можно повесить её ниже
+    L.zb = R.zb; L.topU = uMax === null ? 0 : -3 * zt;
     let v = c > 0 ? LAD.UP : c < 0 ? -LAD.DN : 0, nu = L.u;
     if (!c && nu !== Math.round(nu)) v = L.dir > 0 ? LAD.UP : -LAD.DN;   // отпустили — дотягивается до ступеньки и замирает
     nu += v * dt;
@@ -3570,34 +4143,37 @@ function stepLadder(dt, iy) {
     if (!c && v < 0 && Math.ceil(nu) < Math.ceil(L.u)) nu = Math.ceil(nu);
     if (uMax !== null && nu >= uMax) {
       nu = uMax; L.u = uMax; ladPut(L, LAD.OFF, (uMax - .5) * S);
-      if (c > 0 && !L.topHint) { L.topHint = true; toast(L.carry ? 'Выше лестницы нет — тапни по блоку над ней, повешу' : 'Выше лестницы нет', 0) }
+      if (c > 0 && !L.topHint) { L.topHint = true; const tg = L.carry === 'ladder' ? ladExt(L).length : L.carry === 'panel' ? panTargets().length : 0;
+        toast(tg ? 'Выше лестницы нет — тапни по подсветке, повешу ' + (L.carry === 'panel' ? 'панель' : 'лестницу') : 'Выше лестницы нет', 0) }
       ladPose(L, 'climb', 0); return;
     }
-    else if (c > 0 && nu >= -3) { L.u = Math.max(-3, Math.round(L.u)); ladPut(L, LAD.OFF, (L.u - .5) * S); ladOver(L, L.u) }
+    else if (c > 0 && R.ex && nu >= R.uOv) { L.u = Math.max(R.uOv, Math.round(L.u)); ladPut(L, LAD.OFF, (L.u - .5) * S); ladOver(L, L.u) }
     else if (c < 0 && nu <= uBot) {
       L.u = uBot; ladPut(L, LAD.OFF, (uBot - .5) * S);
-      if (full || L.side === 'bottom') Object.assign(L, { ph: 'off', t: 0, y0: CH.y });
+      if (R.base) Object.assign(L, { ph: 'off', t: 0, y0: CH.y });
+      else if (hang) { if (!L.botHint) { L.botHint = true; toast('Ниже лестницы нет — тапни по подсветке, повешу ещё', 0) } ladPose(L, 'climb', 0); return }
       else { ladEnd(); CH.state = 'fall'; CH.vy = 0; toast('Лестница кончилась!', 0); return }   // ниже лестниц нет — отпустил руки
     } else {
       L.u = Math.max(uBot, nu); const n = Math.floor(L.u); ladPut(L, LAD.OFF, (L.u - .5) * S, (n + sm01(L.u - n) - .5) * S); ladPose(L, 'climb', 0); return;
     }
   }
   if (L.ph === 'place') {                                       // снимает лестницу с бока и вешает на блок над цепочкой
-    L.t += dt / 1.4; const k = Math.min(1, L.t), F = ladFace(C.s, C.k, L.ext.z);
+    L.t += dt / 1.4; const k = Math.min(1, L.t), F = segPose(C, L.ext.z);
     if (k < .3) { const p = new THREE.Vector3(); KIRYU.sideLad.userData.inner.getWorldPosition(p); L.hold = { i: 1, p: toRoot(p), w: sm01(k / .3) } }
     else if (k < .78) {
       if (!LAD.tmp) { const g = new THREE.Group(); TYPES.ladder.build(g); mergeParts(g); const SL = KIRYU.sideLad.userData.inner; SL.updateWorldMatrix(true, false); SL.getWorldPosition(g.position); SL.getWorldQuaternion(g.quaternion);
-        LAD.tmp = { g, p0: g.position.clone(), q0: g.quaternion.clone(), p1: F.c.clone().addScaledVector(F.n, LAD.STAND), q1: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V3(0, 1, 0), F.n, F.u)) };
-        g.traverse(o => { if (o.isMesh) o.castShadow = true }); dimGroup(g, Math.max(.15, CH.br || 1), new Map()); scene.add(g); L.carry = false }
+        LAD.tmp = { g, p0: g.position.clone(), q0: g.quaternion.clone(), p1: F.p.clone(), q1: F.q.clone() };
+        g.traverse(o => { if (o.isMesh) o.castShadow = true }); dimGroup(g, Math.max(.15, CH.br || 1), new Map()); scene.add(g); L.carry = null }
       const T = LAD.tmp, e = sm01((k - .3) / .45);
       T.g.position.lerpVectors(T.p0, T.p1, e).addScaledVector(F.n, .25 * Math.sin(Math.PI * e)); T.g.quaternion.slerpQuaternions(T.q0, T.q1, e);
       const gp = T.g.position.clone().addScaledVector(F.u, .12).addScaledVector(F.n, .06); L.hold = { i: 1, p: toRoot(gp), w: 1 };
     } else {
-      if (LAD.tmp) { scene.remove(LAD.tmp.g); LAD.tmp = null; mountLadder(C.s, C.k, L.ext.z, false); haptic('medium');
-        const p = onFace(F, 0, 0, .1); burst(p.x, p.y, p.z, ['#d9a35c', '#8c7a6a', '#5e4c42'], 8, .3) }
+      if (LAD.tmp) { scene.remove(LAD.tmp.g); LAD.tmp = null; mountSeg(C, L.ext.z, false); haptic('medium');
+        const p = F.c.clone().addScaledVector(F.n, .1); burst(p.x, p.y, p.z, ['#d9a35c', '#8c7a6a', '#5e4c42'], 8, .3) }
       if (L.hold) L.hold.w = 1 - sm01((k - .78) / .22);
     }
-    if (k >= 1) { L.hold = null; L.ext = null; L.ph = 'climb'; L.topHint = false; if (ladBottomTop(C.s, C.k) === 0) toast('Лестница до самого верха!', 1) }
+    if (k >= 1) { const up = L.ext.z < L.zr, R = ladRun(C, L.zr); L.hold = null; L.ext = null; L.ph = 'climb'; L.topHint = L.botHint = false;
+      if (up && R.ex) toast(C.kind === 'W' && R.zt === 0 ? 'Лестница до самого верха!' : 'Достаёт — можно вылезти', 1); else if (!up && R.base) toast('Достаёт до низа', 1) }
     ladPose(L, 'climb', 0); return;
   }
   if (L.ph === 'over') {
@@ -3613,7 +4189,7 @@ function stepLadder(dt, iy) {
     L.ph = 'climb'; L.u = L.u0; ladPut(L, LAD.OFF, (L.u0 - .5) * S); ladPose(L, 'climb', 0); return;
   }
   if (L.ph === 'off') {
-    L.t += dt / .35; const k = Math.min(1, L.t); ladPut(L, LAD.OFF + .12 * sm01(k), lerp(L.y0, floorY(C.a), sm01(k)));
+    L.t += dt / .35; const k = Math.min(1, L.t); ladPut(L, LAD.OFF + .12 * sm01(k), lerp(L.y0, -L.zb * BH, sm01(k)));
     if (k >= 1) { ladEnd(); CH.land = .05; return }
     ladPose(L, 'off', k);
   }
@@ -3622,10 +4198,10 @@ function stepLadder(dt, iy) {
 const LCT = window.__LCT = { ang: .62, el: -.2, bot: .14, top: .35, vh: 3.3, fov: 38, dy: .2, clip: .9 };   // у дна смотрит чуть сверху — иначе под полом видно небо
 const LC = { k: 0, cam: new THREE.PerspectiveCamera(30, 1, .03, 300), t: new THREE.Vector3(), C: null, el: 0, init: false };
 function stepLadCam(dt) {
-  const on = CH.state === 'ladder'; if (on) LC.C = CH.lad.C;
+  const on = CH.state === 'ladder' && CH.lad.C.kind === 'W'; if (on) LC.C = CH.lad.C;   // у панелей камера остаётся как была
   LC.k = Math.max(0, Math.min(1, LC.k + (on ? dt / .8 : -dt / .9)));
   if (LC.k <= 0 || PH.k > 0 || !LC.C) { LC.init = false; return }
-  const C = LC.C, ph = on ? CH.lad.ph : 'out', hF = on && C.a >= 0 ? CH.yd - floorY(C.a) : 9;
+  const C = LC.C, ph = on ? CH.lad.ph : 'out', hF = on && C.a >= 0 ? CH.yd + CH.lad.zb * BH : 9;
   const elT = ph === 'over' || ph === 'mount' ? LCT.top : lerp(LCT.bot, LCT.el, sm01((hF - .2) / 1.4));
   const tg = new THREE.Vector3(CH.x, (on ? CH.yd : CH.y) + 1 + LCT.dy, CH.z);
   if (!LC.init) { LC.init = true; LC.el = elT; LC.t.copy(tg) }
@@ -3657,7 +4233,7 @@ function addCoins(n, x, y, z) {
 }
 
 /* ---------- окно лавки ---------- */
-const WARES = [{ type: 'lantern', name: 'Фонарь', desc: 'Светит на четверть ямы', price: 6 }, { type: 'ladder', name: 'Лестница', desc: 'Вешается на стенку ямы', price: 4 }];
+const WARES = [{ type: 'lantern', name: 'Фонарь', desc: 'Светит на четверть ямы', price: 6 }, { type: 'ladder', name: 'Лестница', desc: 'Вешается на стенку ямы', price: 4 }, { type: 'panel', name: 'Навесная панель', desc: 'Площадка над ямой: к стенке или к другой панели', price: 5 }];
 const shopwrap = document.getElementById('shopwrap'), shopclose = document.getElementById('shopclose'), shoplist = document.getElementById('shoplist');
 icon(XI, { k: '#10141f', x: '#e9f0ee' }, shopclose);
 function wareIcon(type, host) {                              // 3D-иконка товара тем же способом, что и инструменты
@@ -3665,24 +4241,68 @@ function wareIcon(type, host) {                              // 3D-иконка 
   const bb = new THREE.Box3().setFromObject(g), k = 1.12 / Math.max(...bb.getSize(new THREE.Vector3()).toArray()); g.scale.setScalar(k); g.position.copy(bb.getCenter(new THREE.Vector3())).multiplyScalar(-k);
   icScene.add(g); icR.render(icScene, icCam); icScene.remove(g);
   const c = document.createElement('canvas'); c.width = c.height = ICO; c.getContext('2d').drawImage(icR.domElement, 0, 0); host.appendChild(c) }
-function openShop() {
-  shoplist.textContent = '';
-  for (const w of WARES) {
+/* разговор с торговцем: «Продать» — что лежит на ковре продажи (цены, убрать из продажи ✕, итого, продать), «Купить» — товары.
+   Убранное остаётся лежать на ковре; при новом разговоре оно снова в списке */
+const SELL = { tab: 'sell', skip: new Set() };
+{ const st = document.createElement('style'); st.textContent = `.stabs{display:flex;gap:6px;margin:0 0 10px}.stabs button{flex:1;padding:8px;font:800 14px system-ui,sans-serif;color:var(--muted);background:#1a1612;border:0;border-radius:2px;box-shadow:inset 0 0 0 2px #2a221b;cursor:pointer}
+.stabs button[aria-pressed="true"]{color:#ffe08a;box-shadow:inset 0 0 0 2px var(--active)}
+.ware .x{flex:none;width:34px;height:34px;font:800 16px system-ui,sans-serif;color:#e9f0ee;background:#3a2020;border:0;border-radius:2px;cursor:pointer;box-shadow:0 3px 0 #1c0e0e}
+.ware .pr{flex:none;display:flex;align-items:center;gap:4px;font:800 15px ui-monospace,Menlo,Consolas,monospace;color:#ffe08a}.ware .pr.no{color:#8a7f66;font:italic 12px system-ui,sans-serif}
+.ware .pr i canvas{display:block;width:16px;height:16px;image-rendering:pixelated}
+.sellbar{display:flex;align-items:center;gap:10px;margin-top:10px}.sellbar .tot{flex:1;font:800 15px ui-monospace,Menlo,Consolas,monospace;color:#e9f0ee}`; document.head.appendChild(st) }
+const stabs = document.createElement('div'); stabs.className = 'stabs'; stabs.innerHTML = '<button type="button" data-t="sell">Продать</button><button type="button" data-t="buy">Купить</button>';
+shoplist.before(stabs); stabs.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { SELL.tab = b.dataset.t; shopRender() } });
+const coinI = () => { const i = document.createElement('i'); icon(COINI, COINP, i); return i };
+function saleItems() { return trash.filter(t => t.active && t.body && !t.held && !t.inBag && !t.hook && !t.mounted && !t.kz && TYPES[t.type] && inSale(t.body.position)) }
+const sellPrice = t => PRICE[t.type] || 0;
+function shopRender() {
+  shoplist.textContent = ''; stabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === SELL.tab ? 'true' : 'false'));
+  const say = document.getElementById('shopsay');
+  if (SELL.tab === 'buy') {
+    for (const w of WARES) {
+      const row = document.createElement('div'); row.className = 'ware';
+      const ic = document.createElement('div'); ic.className = 'wic'; wareIcon(w.type, ic); row.appendChild(ic);
+      const tx = document.createElement('div'); tx.className = 'wtx'; tx.innerHTML = '<b></b><span></span>'; tx.querySelector('b').textContent = w.name; tx.querySelector('span').textContent = w.desc; row.appendChild(tx);
+      const btn = document.createElement('button'); btn.className = 'buy'; btn.append(coinI(), ' ' + w.price);
+      btn.setAttribute('aria-label', 'Купить: ' + w.name + ' за ' + w.price); if (coins < w.price) btn.classList.add('poor');
+      btn.addEventListener('click', () => buy(w, btn)); row.appendChild(btn); shoplist.appendChild(row) }
+    say.textContent = coins ? '«Монеты — сюда. Что берёшь? Свалится сверху, в яму.»' : '«Пустые карманы? Неси добро на ковёр — посмотрю.»';
+    return }
+  const all = saleItems(), list = all.filter(t => !SELL.skip.has(t)); let tot = 0;
+  for (const t of list) {
+    const p = sellPrice(t); tot += p;
     const row = document.createElement('div'); row.className = 'ware';
-    const ic = document.createElement('div'); ic.className = 'wic'; wareIcon(w.type, ic); row.appendChild(ic);
-    const tx = document.createElement('div'); tx.className = 'wtx'; tx.innerHTML = '<b></b><span></span>'; tx.querySelector('b').textContent = w.name; tx.querySelector('span').textContent = w.desc; row.appendChild(tx);
-    const btn = document.createElement('button'); btn.className = 'buy'; const cc = document.createElement('i'); icon(COINI, COINP, cc); btn.append(cc, ' ' + w.price);
-    btn.setAttribute('aria-label', 'Купить: ' + w.name + ' за ' + w.price); if (coins < w.price) btn.classList.add('poor');
-    btn.addEventListener('click', () => buy(w, btn)); row.appendChild(btn); shoplist.appendChild(row) }
-  document.getElementById('shopsay').textContent = coins ? '«Мусор — в корзину, монеты — сюда. Что берёшь?»' : '«Пустые карманы? Неси мусор в корзину — заплачу.»';
+    const ic = document.createElement('div'); ic.className = 'wic'; wareIcon(t.type, ic); row.appendChild(ic);
+    const tx = document.createElement('div'); tx.className = 'wtx'; tx.innerHTML = '<b></b><span></span>'; tx.querySelector('b').textContent = TYPES[t.type].name;
+    tx.querySelector('span').textContent = p ? '' : t.type === 'pipe' ? 'Целиком не возьму — разломай' : 'Это не возьму'; row.appendChild(tx);
+    const pr = document.createElement('div'); pr.className = 'pr' + (p ? '' : ' no'); if (p) pr.append(coinI(), ' ' + p); else pr.textContent = 'не берёт'; row.appendChild(pr);
+    const x = document.createElement('button'); x.className = 'x'; x.type = 'button'; x.textContent = '✕'; x.setAttribute('aria-label', 'Убрать из продажи: ' + TYPES[t.type].name);
+    x.addEventListener('click', () => { SELL.skip.add(t); haptic('light'); shopRender() }); row.appendChild(x); shoplist.appendChild(row) }
+  if (!list.length) { const e = document.createElement('p'); e.className = 'shopsay'; e.textContent = all.length ? 'Всё убрал из продажи — оно лежит на ковре.' : 'Ковёр пуст. Затащи вещи на ковёр продажи — справа от торговца.'; shoplist.appendChild(e) }
+  const bar = document.createElement('div'); bar.className = 'sellbar';
+  const tt = document.createElement('div'); tt.className = 'tot'; tt.textContent = 'Итого: ' + tot; bar.appendChild(tt);
+  const sb = document.createElement('button'); sb.className = 'buy'; sb.type = 'button'; sb.append('Продать за ', coinI(), ' ' + tot); if (!tot) { sb.classList.add('poor'); sb.disabled = true }
+  sb.addEventListener('click', () => sellAll(list)); bar.appendChild(sb); shoplist.appendChild(bar);
+  say.textContent = !all.length ? '«Неси сюда, на ковёр — посмотрю, что дашь.»' : tot ? '«Это беру, это — нет. Что убрать?»' : '«Ничего из этого не возьму.»';
+}
+function sellAll(list) {
+  let tot = 0; const sold = list.filter(t => sellPrice(t) > 0 && trash.includes(t) && !t.held && inSale(t.body.position));
+  for (const t of sold) { tot += sellPrice(t); removeTrash(t) }
+  if (!tot) return;
+  const cx = (SALE.x0 + SALE.x1) / 2, cz = (SALE.z0 + SALE.z1) / 2; addCoins(tot, cx, SHOP.floor + .3, cz); GAME.st.e += tot;
+  burst(cx, SHOP.floor + .3, cz, ['#f2c14e', '#fff6c8', '#d99a2b'], 18, .8); haptic('medium'); toast('Продал за ' + tot + ' ' + plural(tot, 'монету', 'монеты', 'монет'), 2);
+  saveGame(); shopRender(); document.getElementById('shopsay').textContent = '«Хороший товар! Неси ещё.»';
+}
+function openShop() {
+  SELL.skip.clear(); SELL.tab = saleItems().length ? 'sell' : 'buy'; shopRender();
   shopwrap.hidden = false; shopclose.focus(); haptic('light');
 }
 function closeShop() { shopwrap.hidden = true; haptic('light') }
 function buy(w, btn) {
   if (coins < w.price) { btn.classList.remove('no'); void btn.offsetWidth; btn.classList.add('no'); haptic('warn'); document.getElementById('shopsay').textContent = '«Не хватает. Неси ещё мусора.»'; return }
   coins -= w.price; showCoins(); closeShop();
-  const t = makeTrash(w.type, CH.x + rnd(-.08, .08), Math.min(1.5, CH.y + 6), CH.z + rnd(-.08, .08), rnd(0, 6.28), -1); activate(t);
-  t.body.angularVelocity.set(rnd(-2, 2), 0, rnd(-2, 2)); toast('Купил: ' + w.name.toLowerCase() + ' — сейчас прилетит сверху!', 2); haptic('medium');
+  const [ci, cj] = ACT[Math.floor(Math.random() * ACT.length)], t = makeTrash(w.type, ci + .5 + rnd(-.2, .2), 1.5, cj + .5 + rnd(-.2, .2), rnd(0, 6.28), -1); activate(t);   // падает сверху в яму, куда попало
+  t.body.angularVelocity.set(rnd(-2, 2), 0, rnd(-2, 2)); toast('Купил: ' + w.name.toLowerCase() + ' — сейчас свалится сверху в яму!', 2); haptic('medium');
 }
 shopclose.addEventListener('click', closeShop);
 shopwrap.addEventListener('click', e => { if (e.target === shopwrap) closeShop() });
@@ -3749,13 +4369,10 @@ function frame(now) {
   for (const g of grabs.values()) stepHeld(g);
   stepChar(dt); drawChar(dt, now);
   shopG.userData.mer.update(dt, { near: nearShop(), px: CH.x - MERCH.x, pz: CH.z - MERCH.z }); stepKZ(dt);
-  const Tp = performance.now(); world.step(1 / 60, dt, 3); const Tq = performance.now();
-  const sold = [];
+  const Tp = performance.now(); stepCrane(dt); world.step(1 / 60, dt, 3); const Tq = performance.now();
   for (const t of trash) if (t.body && !t.inBag) {                // вещь в мешке физикой не двигаем (на всякий случай: в списке её быть не должно)
     if (!t.held) {
-      if (winZone(t.body.position)) {                          // летит в корзину: продаём, когда опустится ниже края (или застрянет над ней)
-        t.zoneT = (t.zoneT || 0) + dt; if (t.body.position.y < SHOP.floor + BASKET.h + .12 || t.zoneT > .8) { sold.push(t); continue } }
-      else { t.zoneT = 0; depenetrate(t); if (lostItem(t)) returnItem(t);
+      { depenetrate(t); if (lostItem(t)) returnItem(t);
         if (t.ghost ? !charHits(t) : CH.state !== 'walk' && charHits(t)) { t.ghost = !t.ghost; t.body.collisionFilterMask = tMask(t) }
         if (t.sep) sepStep(t, dt) } }   // упал или запрыгнул прямо на предмет — не расталкиваем; застрял в другой вещи — раздвигаем
     { const bp = t.body.position, bq = t.body.quaternion, lp = t.vp || (t.vp = new THREE.Vector3(1e9, 0, 0)), lq = t.vq || (t.vq = new THREE.Quaternion());   // картинку двигаем, только если тело сдвинулось заметно:
@@ -3766,16 +4383,15 @@ function frame(now) {
     if (!t.held && t.falling && vy > -1) { t.falling = false; if (t.fallV < -5) { haptic('medium'); const p = t.g.position; burst(p.x, p.y + .05, p.z, ['#8c7a6a', '#5e4c42', '#b8a48c'], 10, .5) } }
     if (!t.held && vy < -3) { t.falling = true; t.fallV = Math.min(t.fallV || 0, vy) } else if (!t.falling) t.fallV = 0;
   }
-  for (const t of sold) basketTake(t);
   stepTable(dt);
   stepParts(dt);
   // подсветка того, к чему можно приложить инструмент: блоки под кирку, гнёзда червей под лопатку или пустую банку
   const hl = new Set(); if (tool === 'pick' && !CH.held) for (let a = 0; a < ACT.length; a++) if (diggable(a, d[a]) && reach(a)) hl.add(ACT[a][0] + ',' + ACT[a][1] + ',' + d[a]);
   const tinH = !!CH.held && CH.held.type === 'tin';
   if ((tool === 'trowel' && !CH.held) || tinH) for (const s of SPOTS) if ((tinH ? s.state === 1 : s.state === 0) && spotOpen(s) && spotReach(s)) hl.add(s.i + ',' + s.j + ',' + s.z);
-  if ((CH.held && CH.held.type === 'ladder' && CH.state === 'walk') || (CH.state === 'ladder' && CH.lad.carry)) for (const k of ladTargets()) hl.add(k);   // куда можно повесить лестницу
   pulseU.value = hl.size || tool === 'pick' ? .12 + .1 * Math.sin(now / 260) : 0;
   setHighlight(hl);
+  panGhosts(now); ladGhosts(now);                                              // куда можно повесить панель из рук
   const T1 = performance.now();
   // рисуем только открытые блоки в слоях рядом с камерой
   updateLight(); bagLight();
@@ -3806,11 +4422,14 @@ ensureBodies();
 const PLOT_TRASH = trash.slice(); PLOT_TRASH.forEach((t, k) => t.pk = k);
 for (const k of GAME.u) if (PLOT_TRASH[k]) removeTrash(PLOT_TRASH[k]);
 LOADING = true; updateTrash(); LOADING = false;
+for (const key of GAME.pn || []) { const m = /^(\d),(\d),(\d+)$/.exec(key); if (m && isAct(+m[1], +m[2]) >= 0 && d[isAct(+m[1], +m[2])] > +m[3]) mountPanel(+m[1], +m[2], +m[3]) }   // панели — до вещей: на них что-то лежит
 for (const [type, x, y, z, qx, qy, qz, qw] of GAME.items) { if (!TYPES[type]) continue;
   const t = makeTrash(type, x, y, z, 0, -1); t.g.quaternion.set(qx, qy, qz, qw).normalize(); t.g.updateMatrixWorld(true); activate(t) }
-KIT.rk = GAME.rk == null ? 4 : Math.max(0, Math.min(4, GAME.rk | 0)); rackShow();   // новый участок — полный стеллаж и фонарь на ящике
+KIT.rk = GAME.rk == null ? 4 : Math.max(0, Math.min(4, GAME.rk | 0)); KIT.pk = GAME.rp == null ? 4 : Math.max(0, Math.min(4, GAME.rp | 0)); rackShow();   // новый участок — полный стеллаж и фонарь на ящике
 if (GAME.rk == null) { const t = makeTrash('lantern', (CRATE.x0 + CRATE.x1) / 2, CRATE.top + .005, (CRATE.z0 + CRATE.z1) / 2, .4, -1); activate(t) }
-for (const key of GAME.lad || []) { const m = /^([LR])(\d),(\d+)$/.exec(key); if (m) mountLadder(m[1], +m[2], +m[3], true) }
+for (const key of GAME.lad || []) { const m = /^([LR])(\d),(\d+)$/.exec(key); if (m) mountLadder(m[1], +m[2], +m[3], true); const f = /^([HS]\d_\d_\d+_\d),(\d+)$/.exec(key); if (f) mountSeg(colById(f[1]), +f[2], true) }   // у стенок и у панелей
+structCascade();   // что не держится (старые сохранения) — падает
+crLoadSave(GAME.hk);   // кран: крюк, его верёвка и груз
 { const busy = new Set();                                         // мешок: что в каких клетках — узел за спиной
   for (const [type, c0, c1] of Array.isArray(GAME.bag) ? GAME.bag : []) { const cs = c1 >= 0 ? [c0, c1] : [c0];
     if (!TYPES[type] || cs.some(c => !(c >= 0 && c < 6) || busy.has(c))) continue; cs.forEach(c => busy.add(c));
@@ -3820,7 +4439,7 @@ if (ACT.some(([ci, cj], q) => cj === PIT0 && ci >= SHOP.i0 && ci < SHOP.i1 && d[
 if (GAME.w) buildWorms();
 if (!Q.s) setTimeout(qSend, 4500);                              // Кудзуя-сан пишет первым (или следующую просьбу после перезапуска)
 resize(); addEventListener('resize', resize); if (tg && tg.onEvent) tg.onEvent('viewportChanged', resize);
-window.__dbg = { THREE, scene, cam, shopG, SHOP, openShop, addCoins, revealShop, basketTake, nearShop, get coins() { return coins }, digCell, LG, computeLight, lightAt, updateLight, grabItem, dropItem, tap, sun, renderer, CH, act, joy, d, trash, blocks, world, settle, updateTrash, cur, removeBlock, activate, breakTrash, setTool, grabs, LADS, KIT, mountLadder, KIRYU, LC, LAD };
+window.__dbg = { THREE, scene, cam, shopG, SHOP, openShop, addCoins, revealShop, nearShop, get coins() { return coins }, digCell, LG, computeLight, lightAt, updateLight, grabItem, dropItem, tap, sun, renderer, CH, act, joy, d, trash, blocks, world, settle, updateTrash, cur, removeBlock, activate, breakTrash, setTool, grabs, LADS, KIT, mountLadder, KIRYU, LC, LAD };
 BOOT.step(65); requestAnimationFrame(frame);
 
 /* ---------- оплата звёздами Telegram — через наш сервер ----------
@@ -3830,17 +4449,17 @@ const PAY_API = 'https://trashlottery-pay.balltwist02.workers.dev';
    раз в 3 секунды сверяем «снимок» (монеты, раскопки, вещи вне дома с точностью 5 см); изменилось — пишем. Свернули игру — пишем сразу. */
 const GSAVE = { sig: '', busy: false, warned: false };
 function gameItems() {
-  return trash.filter(t => t.active && t.body && !t.kz && !t.inBag && TYPES[t.type] && !inHouse(t.body.position))
+  return trash.filter(t => t.active && t.body && !t.kz && !t.inBag && !t.hook && TYPES[t.type] && !inHouse(t.body.position))
     .map(t => { const p = t.g.position, q = t.g.quaternion; return [t.type, r3(p.x), r3(p.y), r3(p.z), r3(q.x), r3(q.y), r3(q.z), r3(q.w)].join(',') })
     .concat(BAG.drag && BAG.drag.from === 'floor' ? [[BAG.drag.t.type, r3(BAG.drag.p0.x), r3(BAG.drag.p0.y + .3), r3(BAG.drag.p0.z), 0, 0, 0, 1].join(',')] : [])   // вещь в пальцах над мешком
-    .concat(CH.state === 'ladder' && (CH.lad.carry || CH.lad.ph === 'sling' || (CH.lad.ph === 'place' && !LADS.has(ladKey(CH.lad.C.s, CH.lad.C.k, CH.lad.ext.z)))) ? ['ladder,' + r3(CH.x) + ',' + r3(Math.max(.3, CH.y + .5)) + ',' + r3(CH.z) + ',0,0,0,1'] : []);   // лестница на боку
+    .concat(CH.state === 'ladder' && (CH.lad.carry || CH.lad.ph === 'sling' || (CH.lad.ph === 'place' && !LADS.has(CH.lad.C.id + ',' + CH.lad.ext.z))) ? [(CH.lad.carry || CH.lad.cty || 'ladder') + ',' + r3(CH.x) + ',' + r3(Math.max(.3, CH.y + .5)) + ',' + r3(CH.z) + ',0,0,0,1'] : []);   // лестница на боку
 }
 async function saveGame(force, items) {
   if (!GAME.ok) { if (!GSAVE.warned) { GSAVE.warned = true; if (!GAME.test) toast('Сохранение не загрузилось — прогресс этой сессии не запишется') } return false }
   if (GSAVE.busy || GAME.moving && !items) return false;          // переезд: пишем только запись нового участка, остальное ждёт перезагрузки
   const recs = items || gameItems();
   if (!GAME.moving) chSpot();
-  const head = { v: GAME_V, c: coins, p: GAME.p, pl: GAME.pl, d: GAME.moving ? ACT.map(() => 0) : d.slice(), u: GAME.u, st: GAME.st, w: SPOTS.map(s => s.state | 0), nx: GAME.nx, lad: GAME.moving ? [] : [...LADS.keys()], rk: GAME.moving ? null : KIT.rk, q: Q, tx: GAME.tx, lk: GAME.lk | 0, pk: GAME.pk | 0, bag: BAG.items.map(it => [it.t.type, it.c[0], it.c.length > 1 ? it.c[1] : -1]), ps: GAME.moving ? null : GAME.ps || null };
+  const head = { v: GAME_V, c: coins, p: GAME.p, pl: GAME.pl, d: GAME.moving ? ACT.map(() => 0) : d.slice(), u: GAME.u, st: GAME.st, w: SPOTS.map(s => s.state | 0), nx: GAME.nx, lad: GAME.moving ? [] : [...LADS.keys()], rk: GAME.moving ? null : KIT.rk, rp: GAME.moving ? null : KIT.pk, pn: GAME.moving ? [] : [...PANELS.keys()], hk: GAME.moving ? null : crSave(), q: Q, tx: GAME.tx, lk: GAME.lk | 0, pk: GAME.pk | 0, bag: BAG.items.map(it => [it.t.type, it.c[0], it.c.length > 1 ? it.c[1] : -1]), ps: GAME.moving ? null : GAME.ps || null };
   const sig = JSON.stringify({ ...head, ps: 0 }) + '|' + recs.map(r => r.split(',').slice(0, 4).map((v, i) => i ? Math.round(+v * 20) : v).join()).sort().join(';');
   if (!force && sig === GSAVE.sig) return true;
   const parts = []; let cur = '';
@@ -4031,7 +4650,8 @@ function plotIcon(r) {
 }
 Object.assign(window.__dbg, { GAME, saveGame, digAll: () => { for (let k = 0; k < 600 && cur() < DIG; k++) digCell(d.indexOf(cur())) } });
 // для автопроверок (tests/): создать вещь, мешок, телефон, проверки переноски — игре это ничем не мешает
-Object.assign(window.__dbg, { CUSTOM, SPOTS, code, LOOT_V, LOOTS, lootPick, removeTrash, makeTrash, TYPES, CATS, PRICE, BAG, BC, bagOpen, bagClose, floorY, ACT, holdFreeAt, upFreeAt, trashOverlap, openPhone, closePhone, PH, SMS });
+Object.assign(window.__dbg, { kitHit, crHit, saleItems, sellAll, SELL, inSale, shopHit, SALE, shopRender, CANNON, CR, crA, crLen, crEye, crLabel, crTurn, crAttach, crTakeHook, enterWinch, leaveWinch, crNear, THREE, pick, tap, TOASTS, act, LC, inHouse, saveHouse, houseItems, dragSolve, colById, freeId, ladCands, ladAhead, ladPlace, segOk, freeOk, placeFree, mountSeg, structCascade, structSupport, ladExt, ladWhere, ladFrom, tryLadder, LGH, ladRun, segHas, takeLadder, mountPanel, useRack, dropItem, ladOk, LADS, ladPlaceTap, mountLadder, SIDEPAN, PGH, PANELS, PAN, placePanel, takePanel, panTargets, panOk, panelAhead, KIT, chG, groundAt, ladCol, CUSTOM, SPOTS, code, LOOT_V, LOOTS, lootPick, removeTrash, makeTrash, TYPES, CATS, PRICE, BAG, BC, bagOpen, bagClose, floorY, ACT, holdFreeAt, upFreeAt, trashOverlap, openPhone, closePhone, PH, SMS });
+Object.defineProperty(window.__dbg, 'tool', { get: () => tool, configurable: true });
 Object.defineProperty(window.__dbg, 'VCAM', { get: () => VCAM });   // живая ссылка: Object.assign скопировал бы только текущее значение
 
 /* ---------- заставка: убираем, когда мир собран — дом загружен, вещи перестали падать и катиться ----------

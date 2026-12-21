@@ -154,9 +154,13 @@ function removeBlock(i, j, z) { const b = blocks.get(i + ',' + j + ',' + z); if 
   const wall = (x0, x1, y0, y1, z0, z1) => world.addBody(new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, shape: new CANNON.Box(new CANNON.Vec3((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2)),
     position: new CANNON.Vec3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), collisionFilterGroup: G_BLOCK, collisionFilterMask: G_TRASH }));
   wall(PIT0 - .45, PIT0, bot, top, PC - hw, PC + hw); wall(PIT1, PIT1 + 1, bot, top, PC - hw, PC + hw); wall(PC - hw, PC + hw, bot, top, PIT1, PIT1 + 1);
-  // сторона лавки: на высоте ниши над корзиной стенки нет — туда можно опустить мусор
-  wall(PC - hw, WIN.x0, bot, top, PIT0 - 1, PIT0); wall(WIN.x1, PC + hw, bot, top, PIT0 - 1, PIT0);
-  wall(WIN.x0, WIN.x1, SHOP.ceil, top, PIT0 - 1, PIT0); wall(WIN.x0, WIN.x1, bot, SHOP.floor, PIT0 - 1, PIT0) }
+  // сторона лавки: правая стенка — до её верха (сверху кран ставит груз); вход в лавку открыт от пола до подзора
+  const X0 = SHOP.i0, X1 = SHOP.i1;
+  wall(PC - hw, X0, bot, 0, PIT0 - 1, PIT0); wall(X1, PC + hw, bot, 0, PIT0 - 1, PIT0);
+  wall(X0, X1, SHOP.door, 0, PIT0 - 1, PIT0); wall(X0, X1, bot, SHOP.floor, PIT0 - 1, PIT0);
+  // сама лавка для вещей: пол, задняя стенка, бока, потолок (у блоков стенки своих тел нет)
+  wall(X0, X1, SHOP.floor - .4, SHOP.floor, -.3, PIT0 - 1); wall(X0, X1, SHOP.floor, SHOP.ceil, -.3, 0);
+  wall(X0 - .3, X0, SHOP.floor, SHOP.ceil, -.3, PIT0); wall(X1, X1 + .3, SHOP.floor, SHOP.ceil, -.3, PIT0); wall(X0, X1, SHOP.ceil, SHOP.ceil + .3, -.3, PIT0 - 1) }
 
 /* ---------- свет только для мусора (блоки уже нарисованы с тенью) ---------- */
 scene.add(new THREE.AmbientLight(0xffffff, AMB * Math.PI));

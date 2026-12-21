@@ -431,7 +431,8 @@ function stepChar(dt) {
   if (PH.on) dir.set(0, 0, 0);                                // телефон открыт — стоит на месте
   const m = Math.min(1, dir.length()); if (m > 0) dir.normalize(); CH.spd = m;
   if (CH.state === 'bag') { stepBag(dt, ix, iy); chP.position.set(CH.x, CH.y + .72, CH.z); chP.velocity.set(0, 0, 0); return }   // мешок: подходит, расстилает, сидит над ним
-  if (CH.state === 'ladder') { stepLadder(dt, PH.on ? 0 : iy); chP.position.set(CH.x, CH.y + .72, CH.z); chP.velocity.set(0, 0, 0); return }
+  if (CH.state === 'winch') { stepWinch(dt, ix, iy); chP.position.set(CH.x, CH.y + .72, CH.z); chP.velocity.set(0, 0, 0); return }
+  if (CH.state === 'ladder') { stepLadder(dt, PH.on ? 0 : iy, PH.on ? 0 : ix); chP.position.set(CH.x, CH.y + .72, CH.z); chP.velocity.set(0, 0, 0); return }
   const fl0 = groundAt(CH.x, CH.z, CH.y), fl = fl0 === null ? CH.y : fl0;   // яма, верх стенок, лестница, дом
   const p0x = CH.x, p0z = CH.z, p0y = CH.y;
   CH.moving = false;
@@ -451,30 +452,36 @@ function stepChar(dt) {
     if (m < .15) { if (CH.state !== 'walk') CH.state = 'walk'; CH.t = 0 }
     else {
       if (!CH.drag) CH.face.copy(dir);                          // волок: стоит лицом к вещи и тянет её за собой, пятясь или боком
-      const step = SPEED * m * dt * (CH.drag ? DRAG_SPEED : CH.held ? (TYPES[CH.held.type].mass > 1 ? .65 : .85) : 1); let blocked = null, push = null;
+      const step = SPEED * m * dt * (CH.drag ? DRAG_SPEED * (Math.abs(CH.held.drag.pose.p) > .2 ? .8 : 1) : CH.held ? (TYPES[CH.held.type].mass > 1 ? .65 : .85) : 1); let blocked = null, push = null;
       for (const ax of ['x', 'z']) {                           // по осям отдельно — вдоль стенки можно скользить
         const dv = dir[ax] * step; if (Math.abs(dv) < 1e-6) continue;
         const nx = ax === 'x' ? CH.x + dv : CH.x, nz = ax === 'z' ? CH.z + dv : CH.z, px = ax === 'x' ? nx + Math.sign(dv) * R : nx, pz = ax === 'z' ? nz + Math.sign(dv) * R : nz;
         const h = groundAt(px, pz, fl);
-        if (h === null || kitHit(px, pz, fl)) { if (Math.abs(dir[ax]) > .55) push = new THREE.Vector3(ax === 'x' ? Math.sign(dv) : 0, 0, ax === 'z' ? Math.sign(dv) : 0); continue }   // край мира, высокая стенка, стеллаж, ящик
+        if (h === null || kitHit(px, pz, fl) || crHit(px, pz, fl) || (shopHit(px, pz, fl) && !shopHit(CH.x, CH.z, fl))) { if (Math.abs(dir[ax]) > .55) push = new THREE.Vector3(ax === 'x' ? Math.sign(dv) : 0, 0, ax === 'z' ? Math.sign(dv) : 0); continue }   // край мира, высокая стенка, стеллаж, ящик   // застрял в добре лавки — выпускаем
+        if (!crRopeOk(nx, h, nz)) { if (!CR.ropeT) { CR.ropeT = 1; toast('Верёвки не хватает — опусти крюк ещё (у лебёдки)', 0) } continue } CR.ropeT = 0;
+        if (ladWall(CH.x, CH.z, px, pz, fl)) { if (Math.abs(dir[ax]) > .55) push = new THREE.Vector3(ax === 'x' ? Math.sign(dv) : 0, 0, ax === 'z' ? Math.sign(dv) : 0); continue }
+        const cl = panCeil(px, pz, h);                         // под низкую панель не пролезть — это как стенка высотой до её верха (можно залезть)
+        if (cl - h < PAN_MIN && Math.abs(h - fl) < STEP_UP) { if (Math.abs(dir[ax]) > .55) blocked = { h: cl + PAN.T, ad: new THREE.Vector3(ax === 'x' ? Math.sign(dv) : 0, 0, ax === 'z' ? Math.sign(dv) : 0) }; continue }
         if (Math.abs(h - fl) < STEP_UP) {
-          const HT = CH.held; if (CH.drag) { if (Math.abs(h - fl) > .03 || !dragFree(HT, nx, fl, nz, CH.yaw)) continue }   // волок — только по ровному
+          const HT = CH.held; if (CH.drag) { const P = dragSolve(HT, nx, nz); if (!P) continue; HT.drag.pose = P }   // волок: вещь едет следом по земле, где может
           else if (holdBlocks(HT)) { if (!holdFreeAt(HT, nx, h, nz, CH.yaw)) CH.upAsk = .3;   // впереди вещь не пройдёт — поднять над головой
-            if (!carryMoveOk(HT, CH.x, fl, CH.z, CH.yaw, nx, h, nz, CH.yaw)) continue }   // вещь в руках упёрлась — стоим
+            if (!carryMoveOk(HT, CH.x, fl, CH.z, CH.yaw, nx, h, nz, CH.yaw)) {   // вещь в руках упёрлась — стоим; но если впереди лестница, это всё равно «упёрся в неё» — полезет
+              if (Math.abs(dir[ax]) > .55) push = new THREE.Vector3(ax === 'x' ? Math.sign(dv) : 0, 0, ax === 'z' ? Math.sign(dv) : 0); continue } }
           CH.x = nx; CH.z = nz; CH.moving = true }
         else if (Math.abs(dir[ax]) > .55) blocked = { h, ad: new THREE.Vector3(ax === 'x' ? Math.sign(dv) : 0, 0, ax === 'z' ? Math.sign(dv) : 0) };
       }
       if (CH.drag) { blocked = null; push = null }                // с волоком не прыгают, не залезают и не лезут на лестницу
       const pad = blocked ? blocked.ad : push, lc = pad && ladFrom(pad);                  // упёрлись в лестницу (снизу) или в край над ней (сверху) — лезем
-      if (lc) { CH.lt = (CH.lt || 0) + dt; if (CH.lt > .2 && !CH.lmsg) { CH.lmsg = true; if (tryLadder(lc.s, lc.k, lc.from)) return } } else { CH.lt = 0; CH.lmsg = false }
+      if (lc) { CH.lt = (CH.lt || 0) + dt; if (CH.lt > .2 && !CH.lmsg) { CH.lmsg = true; if (tryLadder(lc.C, lc.from)) return } } else { CH.lt = 0; CH.lmsg = false }
       const kind = !lc && blocked && fl < .05 && blocked.h < .05 ? (blocked.h < fl ? 'edge' : blocked.h - fl < BH + .05 ? 'wall' : null) : null;   // прыгать и залезать — только в яме и на верх стенок
       if (kind) {
         if (CH.state !== kind) { CH.state = kind; CH.t = 0 }
         CH.t += dt; CH.face.copy(blocked.ad);
         if (CH.t > (kind === 'edge' ? .55 : .6)) {              // всё ещё держим джойстик к краю — прыгаем
           const ad = blocked.ad, x1 = CH.x + ad.x * (2 * R + .2), z1 = CH.z + ad.z * (2 * R + .2);
+          if (shopHit(x1, z1, blocked.h) || shopHit(x1 + ad.x * R, z1 + ad.z * R, blocked.h)) { CH.state = 'walk'; CH.t = 0 } else {
           CH.anim = { kind: kind === 'edge' ? 'down' : 'climb', t: 0, dur: kind === 'edge' ? .35 + .07 * Math.min(4, (fl - blocked.h) / BH) : .62, x0: CH.x, z0: CH.z, y0: CH.y, x1, z1, y1: blocked.h };
-          CH.state = 'jump';
+          CH.state = 'jump'; }   // в бочки и кувшины лавки не прыгает
         }
       } else if (CH.state !== 'walk') { CH.state = 'walk'; CH.t = 0 }
     }
@@ -487,13 +494,14 @@ function drawChar(dt, now) {
   chG.position.set(CH.x, CH.state === 'ladder' ? CH.yd : CH.y, CH.z);
   let dy = Math.atan2(CH.face.x, CH.face.z) - CH.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); let st = dy * Math.min(1, dt * 10);
   const HT = CH.held;                                           // с вещью в руках не разворачивается сквозь стенку: поворачивает, насколько пускает
-  if (HT && CH.drag && Math.abs(st) > 1e-4) { let ok = false; for (const f of [1, .5, .25]) if (dragFree(HT, CH.x, CH.y, CH.z, CH.yaw + st * f)) { st *= f; ok = true; break } if (!ok) st = 0 }
+  if (HT && CH.drag) { }                                     // волок: вещь — прицеп, повороту Кирью не мешает
   else if (holdBlocks(HT) && CH.state === 'walk' && Math.abs(st) > 1e-4) { let ok = false;
     if (!holdFreeAt(HT, CH.x, CH.y, CH.z, CH.yaw + st)) CH.upAsk = .3;
     for (const f of [1, .5, .25, .1]) if (carryMoveOk(HT, CH.x, CH.y, CH.z, CH.yaw, CH.x, CH.y, CH.z, CH.yaw + st * f)) { st *= f; ok = true; break }
     if (!ok) st = 0 }
   CH.yaw += st; chG.rotation.y = CH.yaw; if (CH.held) carryPose(CH.held, dt);   // вещь — за телом в этом же кадре, руки — на неё
   CH.swing = Math.max(0, CH.swing - dt); CH.land = Math.max(0, CH.land - dt);
-  KIRYU.update(dt, { state: CH.state === 'bag' ? 'walk' : CH.state, moving: CH.moving, bag: bagPoseNow(), bagBack: BAG.back ? bagFill() / 6 : null, speed: CH.spd || 0, anim: CH.anim, swing: CH.swing, land: CH.land, carry: !!CH.held, grip: CH.held && CH.grip && CH.state !== 'ladder' && CH.state !== 'jump' && CH.state !== 'fall' ? CH.grip : null, lad: CH.state === 'ladder' ? CH.lad.pose : null, sideLad: CH.state === 'ladder' && !!CH.lad.carry, phone: PH.k > 0 ? Math.min(1, PH.k * 1.7) ** 2 * (3 - 2 * Math.min(1, PH.k * 1.7)) : 0 });
+  KIRYU.update(dt, { state: CH.state === 'bag' || CH.state === 'winch' ? 'walk' : CH.state, moving: CH.moving, bag: bagPoseNow(), bagBack: BAG.back ? bagFill() / 6 : null, speed: CH.spd || 0, anim: CH.anim, swing: CH.swing, land: CH.land, carry: !!CH.held || CH.state === 'winch', grip: CH.state === 'winch' ? CR.grip : CH.held && CH.grip && CH.state !== 'ladder' && CH.state !== 'jump' && CH.state !== 'fall' ? CH.grip : null, lad: CH.state === 'ladder' ? CH.lad.pose : null, sideLad: CH.state === 'ladder' && CH.lad.carry === 'ladder', duck: panDuck(dt), phone: PH.k > 0 ? Math.min(1, PH.k * 1.7) ** 2 * (3 - 2 * Math.min(1, PH.k * 1.7)) : 0 });
+  panSideShow();
 }
 

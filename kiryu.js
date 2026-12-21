@@ -312,6 +312,8 @@ export function createKiryu(THREE) {
       q.ux0 = -(q.spRx + q.chRx) - .55; q.uy0 = 0; q.uz0 = .5; q.fx0 = -1.35; q.fz0 = .45; pocket(q, 1);
       for (const n of K) p[n] += (q[n] - p[n]) * st.phone;
     }
+    if (st.duck > .01 && !st.lad) {                                  // пригнулся под низкой панелью: колени глубже, спина дугой, голова в плечи
+      const k = st.duck; p.th0 -= .75 * k; p.th1 -= .75 * k; p.kn0 += 1.2 * k; p.kn1 += 1.2 * k; p.chRx += .55 * k; p.spRx += .25 * k; p.hdRx -= .25 * k }
     if (st.land > 0) { const l = st.land; p.th0 -= 2.4 * l; p.th1 -= 2.4 * l; p.kn0 += 4 * l; p.kn1 += 4 * l; p.chRx += 1.5 * l }
     return p;
   }

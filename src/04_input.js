@@ -3,7 +3,7 @@ const ray = new THREE.Raycaster();
 const ndc = e => { const r = cv.getBoundingClientRect(); return new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1) };
 function pick(e) {
   ray.setFromCamera(ndc(e), LC.k > .5 && LC.init ? LC.cam : cam);   // на лестнице смотрим через киношную камеру — и тапаем через неё
-  const objs = [...chunks.filter(c => c && c.mesh.visible).map(c => c.mesh), ...trash.filter(t => t.g.visible).map(t => t.g), ...(shopG.visible ? [shopG] : []), KIT.g, KZ.g];
+  const objs = [...chunks.filter(c => c && c.mesh.visible).map(c => c.mesh), ...trash.filter(t => t.g.visible).map(t => t.g), ...(shopG.visible ? [shopG] : []), KIT.g, KZ.g, PANG, ...((CH.held && CH.held.type === 'panel') || panLad() ? PGH.pool.filter(m => m.visible) : []), ...LGH.pool.filter(m => m.visible), CR.g];   // только видимые подсказки
   const h = ray.intersectObjects(objs, true)[0]; if (!h) return null;
   if (h.object.userData.chunk === undefined) return h;
   const p = h.point.clone().addScaledVector(h.face.normal, -.02), i = Math.floor(p.x), j = Math.floor(p.z), z = Math.floor(-p.y / BH), b = blocks.get(i + ',' + j + ',' + z);
@@ -32,21 +32,24 @@ const faceTo = (x, z) => { const v = new THREE.Vector3(x - CH.x, 0, z - CH.z); i
 function tap(e) {
   if (CH.state === 'ladder') { ladPlaceTap(pick(e)); return }
   const h = pick(e);
-  if (h && h.object.userData.rack) { useRack(); return }
+  if (h && h.object.userData.ghost) { const [i, j, z] = h.object.userData.ghost; if (!panOk(i, j, z) && !panReach(i, j, z)) placePanel(i, j, z); return }   // тап по подсвеченному месту — повесить панель
+  if (h && h.object.userData.rack) { useRack(h.point.z); return }
+  if (h && h.object.userData.lghost) { const g = h.object.userData.lghost; if (CH.held && CH.held.type === 'ladder' && !segOk(colById(g[0]), g[1])) ladPlace(...g); return }   // лестница — на подсвеченное место   // лестница у панели — на подсвеченное место
+  if (h && h.object.userData.t && h.object.userData.t.mounted && CH.held) { ladTap(h.object.userData.t); return }   // с лестницей или панелью в руках — по повешенной лестнице: залезть
+  if (CH.held && (CH.held.type === 'panel' || CH.held.type === 'ladder')) { dropItem(); return }   // тап мимо подсказки — положить панель или лестницу на пол
+  if (h && h.object.userData.panel) { const p = PANELS.get(h.object.userData.panel);           // тап по висящей панели: перчаткой — снять
+    if (p && tool === 'glove' && !CH.held) { takePanel(p); return }
+    if (p && CH.held && CH.held.type === 'panel') { toast('Тапни по подсвеченному месту', 0); return } }
   if (h && h.object.userData.kz) { kzTalk(); return }
   if (h && h.object.userData.table) { tableTap(); return }
   if (h && h.object.userData.t && h.object.userData.t.mounted) { ladTap(h.object.userData.t); return }
+  if (h && h.object.userData.crane) { if (crNear()) enterWinch(); else toast('Подойди к лебёдке — она у стойки крана', 0); return }
   if (h && h.object.userData.merchant) { if (nearShop()) openShop(); else toast('Надо подойти к лавке поближе', 0); return }
-  if (h && h.object.userData.deco && Math.hypot(h.point.x - BASKET.x, h.point.z - BASKET.z) < BASKET.r + .12) { if (CH.held && tool === 'glove') act(); else toast(CH.held ? 'Возьми перчатку и отпусти предмет над корзиной' : 'Корзина торговца: неси мусор в перчатке'); return }
-  if (CH.held && CH.held.type === 'ladder' && h) {               // с лестницей в руках — тап по грани стенки вешает её туда
-    if (h.object.userData.deco) { toast(LAD_WHY.shop, 0); return }
-    const L = ladFromHit(h); if (L) { const why = ladOk(L.s, L.k, L.z);
-      if (!why) placeLadder(L.s, L.k, L.z); else toast(why === 'far' ? 'Не дотянуться — залезь по лестнице с этой лестницей в руках' : LAD_WHY[why], 0); return }
-  }
   const t = h && h.object.userData.t;
   if (t && t.active && !t.held) {                              // тап по предмету рядом — применить инструмент именно к нему
     const p = itemPt(t);
     if (Math.hypot(p.x - CH.x, p.z - CH.z) < 1 && Math.abs(p.y - CH.y) < 1) {
+      if (CH.held && CH.held.hook && t !== CH.held) { faceTo(p.x, p.z); crAttach(t); return }   // крюк в руках — зацепить
       if (tool === 'glove' && !CH.held) { faceTo(p.x, p.z); grabItem(t); return }
       if (tool === 'bar') { if (CH.held) { busy(); return } if (!TYPES[t.type].breaks) { shakeTool('bar'); return } faceTo(p.x, p.z); CH.swing = .3; breakTrash(t); return }
     }
@@ -96,8 +99,9 @@ function breakTrash(t) {
 @keyframes sayin{from{transform:translateY(6px) scale(.6);opacity:0}}@keyframes sayout{to{transform:translateY(-4px) scale(.8);opacity:0}}
 `; document.head.append(st) }
 const SAY = { q: [], cur: null, el: null, pos: new THREE.Vector3() };
+const TOASTS = [];                                             // последние подсказки (для тестов)
 function toast(s, p = 1) {
-  s = String(s);
+  s = String(s); TOASTS.push(s); if (TOASTS.length > 30) TOASTS.shift();
   if (SAY.cur && SAY.cur.s === s) { SAY.cur.n++; SAY.cur.end = Math.max(SAY.cur.end, performance.now() + 900); sayText(); return }
   const same = SAY.q.find(m => m.s === s); if (same) { same.n++; same.p = Math.max(same.p, p); return }
   const m = { s, p, n: 1 }; let k = SAY.q.findIndex(o => o.p < p); if (k < 0) k = SAY.q.length; SAY.q.splice(k, 0, m);

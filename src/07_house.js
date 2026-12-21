@@ -27,14 +27,16 @@ const STEP_UP = .45;
 }                                           // на сколько можно шагнуть вверх-вниз (крутой пролёт круче обычного)
 function outerSurfaces(x, z) { const s = []; for (const r of SURF) if (inR(r, x, z)) s.push(r[4](x, z)); return s }
 function groundAt(x, z, yRef) {                                // на какой высоте стоять в точке; null — там пусто или не залезть
-  const s = outerSurfaces(x, z), a = cellAt(x, z); if (a >= 0) s.push(floorY(a)); if (!s.length) return null;
+  const s = outerSurfaces(x, z), a = cellAt(x, z); if (a >= 0) s.push(floorY(a), ...panSurf(x, z));   // в яме — дно и навесные панели
+  if (SHOP.revealed && inShopRoom(x, z) && yRef > SHOP.floor - 1 && yRef < SHOP.floor + 1.2) s.push(SHOP.floor);   // пол лавки
+  if (!s.length) return null;
   let best = -Infinity; for (const h of s) if (h <= yRef + STEP_UP && h > best) best = h;
   if (best > -Infinity) return best;
   const lo = Math.min(...s); return lo - yRef < BH + .1 ? lo : null;
 }
 const underHouse = () => CH.y > .3 && CH.y < HF - .3 && cellAt(CH.x, CH.z) < 0;   // под полом дома
 function outerHoldFree(x, y, z) {                              // держать предмет снаружи ямы: над лестницей, балконом, стенками, в доме
-  const s = outerSurfaces(x, z); if (!s.length || kitHit(x, z, y)) return false;
+  const s = outerSurfaces(x, z); if (!s.length || kitHit(x, z, y) || crHit(x, z, y)) return false;
   if (y > HF - .2 && !INSIDE.some(r => inR(r, x, z, .05))) return false;   // сквозь стены дома
   return s.some(h => y > h + .15);
 }

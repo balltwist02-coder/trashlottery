@@ -32,13 +32,10 @@ function frame(now) {
   for (const g of grabs.values()) stepHeld(g);
   stepChar(dt); drawChar(dt, now);
   shopG.userData.mer.update(dt, { near: nearShop(), px: CH.x - MERCH.x, pz: CH.z - MERCH.z }); stepKZ(dt);
-  const Tp = performance.now(); world.step(1 / 60, dt, 3); const Tq = performance.now();
-  const sold = [];
+  const Tp = performance.now(); stepCrane(dt); world.step(1 / 60, dt, 3); const Tq = performance.now();
   for (const t of trash) if (t.body && !t.inBag) {                // вещь в мешке физикой не двигаем (на всякий случай: в списке её быть не должно)
     if (!t.held) {
-      if (winZone(t.body.position)) {                          // летит в корзину: продаём, когда опустится ниже края (или застрянет над ней)
-        t.zoneT = (t.zoneT || 0) + dt; if (t.body.position.y < SHOP.floor + BASKET.h + .12 || t.zoneT > .8) { sold.push(t); continue } }
-      else { t.zoneT = 0; depenetrate(t); if (lostItem(t)) returnItem(t);
+      { depenetrate(t); if (lostItem(t)) returnItem(t);
         if (t.ghost ? !charHits(t) : CH.state !== 'walk' && charHits(t)) { t.ghost = !t.ghost; t.body.collisionFilterMask = tMask(t) }
         if (t.sep) sepStep(t, dt) } }   // упал или запрыгнул прямо на предмет — не расталкиваем; застрял в другой вещи — раздвигаем
     { const bp = t.body.position, bq = t.body.quaternion, lp = t.vp || (t.vp = new THREE.Vector3(1e9, 0, 0)), lq = t.vq || (t.vq = new THREE.Quaternion());   // картинку двигаем, только если тело сдвинулось заметно:
@@ -49,16 +46,15 @@ function frame(now) {
     if (!t.held && t.falling && vy > -1) { t.falling = false; if (t.fallV < -5) { haptic('medium'); const p = t.g.position; burst(p.x, p.y + .05, p.z, ['#8c7a6a', '#5e4c42', '#b8a48c'], 10, .5) } }
     if (!t.held && vy < -3) { t.falling = true; t.fallV = Math.min(t.fallV || 0, vy) } else if (!t.falling) t.fallV = 0;
   }
-  for (const t of sold) basketTake(t);
   stepTable(dt);
   stepParts(dt);
   // подсветка того, к чему можно приложить инструмент: блоки под кирку, гнёзда червей под лопатку или пустую банку
   const hl = new Set(); if (tool === 'pick' && !CH.held) for (let a = 0; a < ACT.length; a++) if (diggable(a, d[a]) && reach(a)) hl.add(ACT[a][0] + ',' + ACT[a][1] + ',' + d[a]);
   const tinH = !!CH.held && CH.held.type === 'tin';
   if ((tool === 'trowel' && !CH.held) || tinH) for (const s of SPOTS) if ((tinH ? s.state === 1 : s.state === 0) && spotOpen(s) && spotReach(s)) hl.add(s.i + ',' + s.j + ',' + s.z);
-  if ((CH.held && CH.held.type === 'ladder' && CH.state === 'walk') || (CH.state === 'ladder' && CH.lad.carry)) for (const k of ladTargets()) hl.add(k);   // куда можно повесить лестницу
   pulseU.value = hl.size || tool === 'pick' ? .12 + .1 * Math.sin(now / 260) : 0;
   setHighlight(hl);
+  panGhosts(now); ladGhosts(now);                                              // куда можно повесить панель из рук
   const T1 = performance.now();
   // рисуем только открытые блоки в слоях рядом с камерой
   updateLight(); bagLight();
@@ -89,11 +85,14 @@ ensureBodies();
 const PLOT_TRASH = trash.slice(); PLOT_TRASH.forEach((t, k) => t.pk = k);
 for (const k of GAME.u) if (PLOT_TRASH[k]) removeTrash(PLOT_TRASH[k]);
 LOADING = true; updateTrash(); LOADING = false;
+for (const key of GAME.pn || []) { const m = /^(\d),(\d),(\d+)$/.exec(key); if (m && isAct(+m[1], +m[2]) >= 0 && d[isAct(+m[1], +m[2])] > +m[3]) mountPanel(+m[1], +m[2], +m[3]) }   // панели — до вещей: на них что-то лежит
 for (const [type, x, y, z, qx, qy, qz, qw] of GAME.items) { if (!TYPES[type]) continue;
   const t = makeTrash(type, x, y, z, 0, -1); t.g.quaternion.set(qx, qy, qz, qw).normalize(); t.g.updateMatrixWorld(true); activate(t) }
-KIT.rk = GAME.rk == null ? 4 : Math.max(0, Math.min(4, GAME.rk | 0)); rackShow();   // новый участок — полный стеллаж и фонарь на ящике
+KIT.rk = GAME.rk == null ? 4 : Math.max(0, Math.min(4, GAME.rk | 0)); KIT.pk = GAME.rp == null ? 4 : Math.max(0, Math.min(4, GAME.rp | 0)); rackShow();   // новый участок — полный стеллаж и фонарь на ящике
 if (GAME.rk == null) { const t = makeTrash('lantern', (CRATE.x0 + CRATE.x1) / 2, CRATE.top + .005, (CRATE.z0 + CRATE.z1) / 2, .4, -1); activate(t) }
-for (const key of GAME.lad || []) { const m = /^([LR])(\d),(\d+)$/.exec(key); if (m) mountLadder(m[1], +m[2], +m[3], true) }
+for (const key of GAME.lad || []) { const m = /^([LR])(\d),(\d+)$/.exec(key); if (m) mountLadder(m[1], +m[2], +m[3], true); const f = /^([HS]\d_\d_\d+_\d),(\d+)$/.exec(key); if (f) mountSeg(colById(f[1]), +f[2], true) }   // у стенок и у панелей
+structCascade();   // что не держится (старые сохранения) — падает
+crLoadSave(GAME.hk);   // кран: крюк, его верёвка и груз
 { const busy = new Set();                                         // мешок: что в каких клетках — узел за спиной
   for (const [type, c0, c1] of Array.isArray(GAME.bag) ? GAME.bag : []) { const cs = c1 >= 0 ? [c0, c1] : [c0];
     if (!TYPES[type] || cs.some(c => !(c >= 0 && c < 6) || busy.has(c))) continue; cs.forEach(c => busy.add(c));
@@ -103,7 +102,7 @@ if (ACT.some(([ci, cj], q) => cj === PIT0 && ci >= SHOP.i0 && ci < SHOP.i1 && d[
 if (GAME.w) buildWorms();
 if (!Q.s) setTimeout(qSend, 4500);                              // Кудзуя-сан пишет первым (или следующую просьбу после перезапуска)
 resize(); addEventListener('resize', resize); if (tg && tg.onEvent) tg.onEvent('viewportChanged', resize);
-window.__dbg = { THREE, scene, cam, shopG, SHOP, openShop, addCoins, revealShop, basketTake, nearShop, get coins() { return coins }, digCell, LG, computeLight, lightAt, updateLight, grabItem, dropItem, tap, sun, renderer, CH, act, joy, d, trash, blocks, world, settle, updateTrash, cur, removeBlock, activate, breakTrash, setTool, grabs, LADS, KIT, mountLadder, KIRYU, LC, LAD };
+window.__dbg = { THREE, scene, cam, shopG, SHOP, openShop, addCoins, revealShop, nearShop, get coins() { return coins }, digCell, LG, computeLight, lightAt, updateLight, grabItem, dropItem, tap, sun, renderer, CH, act, joy, d, trash, blocks, world, settle, updateTrash, cur, removeBlock, activate, breakTrash, setTool, grabs, LADS, KIT, mountLadder, KIRYU, LC, LAD };
 BOOT.step(65); requestAnimationFrame(frame);
 
 /* ---------- оплата звёздами Telegram — через наш сервер ----------

@@ -262,7 +262,7 @@ function makeTrash(type, x, y, z, ry, layer) {
   g.position.set(x, y, z); g.rotation.y = ry; scene.add(g); g.updateMatrixWorld(true);
   const colors = new Map(); g.traverse(o => { if (o.isMesh) colors.set(o, o.material) });
   const t = { type, layer, g, colors, cells: [], active: false, body: null, held: false };
-  g.traverse(o => { if (o.isMesh) { o.userData.t = t; o.castShadow = o.receiveShadow = true } });
+  g.traverse(o => { if (o.isMesh) { o.userData.t = t; o.castShadow = true; o.receiveShadow = !TYPES[type].noRecv } });   // noRecv: тонкие плоские вещи на свету иначе в полоску
   trash.push(t); return t;
 }
 function genTrashV0() {                                        // участки, созданные до таблиц находок (без pl.lv): ровно как было, иначе у них перемешался бы мусор

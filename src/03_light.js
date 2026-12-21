@@ -20,7 +20,7 @@ function lightSources() {
   for (const t of trash) { const L = TYPES[t.type].light; if (!L || !t.active || !t.body) continue;
     if (t.held) { out.push([Math.floor(CH.x), Math.floor(CH.z), Math.floor(-(CH.y + .9) / BH), L]); continue }   // в руках — светит там, где стоит Кирью
     const p = t.body.position; out.push([Math.floor(p.x), Math.floor(p.z), Math.floor(-(p.y + .05) / BH), L]) }
-  out.push([Math.floor(SHOP.lamp.x), Math.floor(SHOP.lamp.z), Math.floor(-SHOP.lamp.y / BH), 15]);
+  for (const L of SHOP.lamps) out.push([Math.floor(L.x), Math.floor(L.z), Math.floor(-L.y / BH), 15]);
   if (BAG.lit > 0) out.push([Math.floor(BAG.lp.x), Math.floor(BAG.lp.z), Math.floor(-(BAG.lp.y + .6) / BH), BAG.lit]);   // рабочий свет у расстеленного мешка   // фонарь в лавке (видно через открытый бок)
   return out;
 }
@@ -72,7 +72,7 @@ function lightAt(x, y, z) {                                  // плавная �
   for (const [a, wa] of [[0, 1 - fx], [1, fx]]) for (const [b, wb] of [[0, 1 - fy], [1, fy]]) for (const [c, wc] of [[0, 1 - fz], [1, fz]]) {
     const ii = i0 + a, jj = j0 + b, zz = z0 + c;
     l += wa * wb * wc * (solidAt(ii, jj, zz) && ii >= 0 && jj >= 0 && ii < N && jj < N ? Lget(ii, jj, zz) * .7 : Lget(ii, jj, zz)) }
-  return brOf(l);
+  const b = brOf(l); return SHOP.revealed && y > SHOP.floor - .2 && y < SHOP.ceil && inShopRoom(x, z) ? Math.max(b, .32) : b;   // в шатре не бывает совсем темно
 }
 function dimGroup(o, br, store) {                            // умножаем цвета материалов на яркость (светящиеся части не трогаем)
   o.traverse(m => { if (!m.isMesh) return; for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
@@ -89,7 +89,9 @@ function updateLight() {
   chunkDirty.clear();
   for (const t of trash) if (t.g.visible) { const p = t.g.position, br = lightAt(p.x, p.y + .15, p.z);
     if (t.br === undefined || Math.abs(t.br - br) > .004) { t.br = br; if (!t.base) t.base = new Map(); dimGroup(t.g, br, t.base) } }
-  { const mb = Math.min(1.7, .07 + 2.5 * lightAt(MERCH.x, SHOP.floor + .7, MERCH.z));
+  for (const p of PANELS.values()) { const br = lightAt(p.i + .5, panTop(p.z) + .15, p.j + .5);   // висящие панели — освещены как вещи (иначе слишком яркие и полосатые)
+    if (p.br === undefined || Math.abs(p.br - br) > .004) { p.br = br; if (!p.base) p.base = new Map(); dimGroup(p.g, br, p.base) } }
+  { const mb = Math.min(1.7, .45 + 2.5 * lightAt(MERCH.x, SHOP.floor + .7, MERCH.z));
     if (shopG.br === undefined || Math.abs(shopG.br - mb) > .004) { shopG.br = mb; dimGroup(shopG.userData.mer.root, mb, merBase) } }
   const cb = Math.max(.05, .5 * BAG.k, lightAt(CH.x, CH.y + .8, CH.z)) * (HOUSE.under ? .62 : 1);   // под полом дома — в тени    // Кирью совсем не пропадает во тьме — виден силуэт и огонёк каски
   if (CH.br === undefined || Math.abs(CH.br - cb) > .004) { CH.br = cb; dimGroup(chG, cb, chBase) }

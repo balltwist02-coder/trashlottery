@@ -146,7 +146,7 @@ function bagLay() {
   const sx = Math.cos(BAG.a), sz = -Math.sin(BAG.a), hw = BAG.SW / 2 + .1, hd = BAG.SD / 2 + .1;
   const under = (x, z) => { const dx = x - BAG.c.x, dz = z - BAG.c.z; return Math.abs(dx * sx + dz * sz) < hw && Math.abs(dx * f.x + dz * f.z) < hd };
   const taken = [];
-  for (const t of trash) { if (!t.active || !t.body || t.held || t.mounted || t.kz || TYPES[t.type].heavy) continue;
+  for (const t of trash) { if (!t.active || !t.body || t.held || t.mounted || t.kz || t.hook || TYPES[t.type].heavy) continue;
     const p = t.body.position; if (Math.abs(p.y - BAG.y0) > .8 || !under(p.x, p.z)) continue;
     let best = null;                                              // кольцами вокруг плаща: ровный пол той же высоты, не под плащом, не у ног Кирью
     for (let r = .15; r < 1.6 && !best; r += .15) for (let k = 0; k < 24; k++) { const b = k * Math.PI / 12, u = Math.cos(b) * (hw + r), v = Math.sin(b) * (hd + r);
@@ -274,7 +274,7 @@ function solidPt(x, y, z) {                                      // есть л�
 const _bray = new THREE.Raycaster();
 function meshHit(T, P, skip) {                                   // дом, лестницы, стеллаж, стол, лавка — по настоящей геометрии
   const d = P.clone().sub(T), L = d.length(); _bray.set(T, d.divideScalar(L)); _bray.near = skip; _bray.far = L;
-  const h = _bray.intersectObjects([houseG, KIT.g, KZ.g, shopG], true).find(h => h.object.visible); return h ? h.distance : Infinity;
+  const h = _bray.intersectObjects([houseG, KIT.g, KZ.g, shopG, PANG], true).find(h => h.object.visible); return h ? h.distance : Infinity;
 }
 function bagLos(T, P, skip = .35) {                              // от цели до камеры ничего нет
   const d = P.clone().sub(T), L = d.length(), n = Math.ceil(L / .08);
@@ -328,7 +328,7 @@ function bagHide(c, dt) {
   if (BAG.g.visible) { const ca = Math.cos(BAG.a), sa = Math.sin(BAG.a);
     for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) { const x = u * BAG.SW / 2, z = v * BAG.SD / 2; pts.push(new THREE.Vector3(BAG.c.x + x * ca + z * sa, y0 + .1, BAG.c.z - x * sa + z * ca)) } }
   for (const p of pts) { const d = c.position.clone().sub(p), L = d.length(); _bray.set(p, d.divideScalar(L)); _bray.near = .2; _bray.far = L;
-    for (const h of _bray.intersectObjects([houseG, KIT.g, KZ.g, shopG], true)) if (h.object.isMesh) BHID.set(h.object, .4) }
+    for (const h of _bray.intersectObjects([houseG, KIT.g, KZ.g, shopG, PANG], true)) if (h.object.isMesh) BHID.set(h.object, .4) }
   bagHideStep(dt);
 }
 function bagHideStep(dt) { for (const [m, t] of BHID) { if (t - dt <= 0) { m.visible = true; BHID.delete(m) } else { BHID.set(m, t - dt); m.visible = false } } }

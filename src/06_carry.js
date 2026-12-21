@@ -27,7 +27,7 @@ function upPtFree(x, y0, y1, z) {                               // точка в
   if (inD && y1 > HF - .25 && y0 < HF + .05) return false;      // пол дома снизу
   if (y0 > HF - .2 && y1 > HF + 2.3) return false;              // потолок
   if (x > PIT0 - .45 && x < PIT1 + .45 && z > PIT0 - .45 && z < PIT1 + .45 && y1 < HF - .25)
-    return !solidAt(Math.floor(x), Math.floor(z), Math.floor(-y0 / BH)) && !solidAt(Math.floor(x), Math.floor(z), Math.floor(-y1 / BH)) && !kitHit(x, z, y0);
+    return !solidAt(Math.floor(x), Math.floor(z), Math.floor(-y0 / BH)) && !solidAt(Math.floor(x), Math.floor(z), Math.floor(-y1 / BH)) && !kitHit(x, z, y0) && !panSpan(x, y0, y1, z);
   return outerHoldFree(x, y0, z) && outerHoldFree(x, y1, z);
 }
 function upFreeAt(t, x, y, z, yaw, rot = t.carryRot || 0) {
@@ -83,6 +83,7 @@ function carryPose(t, dt = 0) {
 /* предмет провалился за карту: возвращаем его — он падает сверху ямы прямо на персонажа */
 function lostItem(t) {
   const p = t.body.position, out = p.x < PIT0 - .2 || p.x > PIT1 + .2 || p.z < PIT0 - .2 || p.z > PIT1 + .2;
+  if (inShopRoom(p.x, p.z) && p.y > SHOP.floor - .4) return false;   // в лавке на полу — на месте
   if (out) return p.y < -.5;                                    // за краем ямы — только если упала ниже верха стенок
   const a = cellAt(p.x, p.z); return a >= 0 ? p.y < floorY(a) - 1.2 : p.y < -(BOT + 1) * BH;   // в яме — только если провалилась сквозь пол своей клетки
 }
@@ -95,16 +96,9 @@ function returnItem(t) {
   b.velocity.set(0, 0, 0); b.angularVelocity.set((Math.random() - .5) * 4, 0, (Math.random() - .5) * 4); b.wakeUp(); t.falling = false; t.fallV = 0;
   toast('Сверху что-то летит!');
 }
-const winZone = p => p.x > WIN.x0 && p.x < WIN.x1 && p.z < PIT0 - .02 && p.z > BASKET.z - BASKET.r - .3 && p.y > SHOP.floor - 1.2 && p.y < SHOP.ceil + .3;   // за окном над корзиной
-function basketTake(t) {                                       // корзина торговца: мусор — в монеты, остальное выкидывает обратно
-  const price = PRICE[t.type], p = t.body.position;
-  if (!price) { t.body.position.set(BASKET.x, SHOP.floor + 1, PIT0 + .35); t.body.velocity.set(0, 1.5, 1.4); t.body.wakeUp();
-    toast(t.type === 'pipe' ? 'Торговец: «Целиком не возьму — разломай»' : 'Торговец: «Это оставь себе»'); return }
-  removeTrash(t); addCoins(price, BASKET.x, SHOP.floor + BASKET.h, BASKET.z); GAME.st.e += price;
-  burst(BASKET.x, SHOP.floor + BASKET.h, BASKET.z, ['#f2c14e', '#fff6c8', '#d99a2b'], 14, .7); haptic('medium');
-}
 function dropItem(here) {
   const t = CH.held; if (!t) return; const b = t.body;
+  if (CH.drag && !here && Math.abs(t.drag.pose.p) > .22) { toast('Тут не отпустить — скатится. Дотащи до ровного', 0); haptic('warn'); return }
   if (CH.drag) { CH.drag = false; b.type = CANNON.Body.DYNAMIC; b.collisionResponse = true; b.updateMassProperties(); b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0); b.wakeUp();
     t.held = false; CH.held = null; CH.grip = null; haptic('light'); sepCheck(t); wakeNear(t); return }        // ставим там, где держали (место уже проверено: не в стене и не за краем)
   if (!here && CH.up > 0 && CH.dropP) { b.position.set(CH.dropP.x, CH.dropP.y, CH.dropP.z); CH.up = 0; CH.upW = 0 }   // над головой — сначала опускает перед собой (или к ногам, если впереди стенка)
@@ -114,37 +108,70 @@ function dropItem(here) {
 }
 
 /* ---------- волок: то, что не поднять (шина, холодильник), Кирью тащит по земле ----------
-   вещь остаётся на полу, как лежала; Кирью стоит к ней лицом и тянет за собой (пятится или идёт боком), не разворачиваясь. Идёт медленно.
-   Тащить можно только по ровному: ступенька вверх или вниз, край ямы, стенка под вещью — дальше не пускает,
-   ни прыгнуть, ни залезть, ни на лестницу. Пол под ногами пропал — отпускает */
-const DRAG_SPEED = .35;
+   вещь едет следом по тропе, которую Кирью прошёл сам (как змейка): ближний край — у рук, дальний — на тропе позади на длину вещи.
+   Поэтому она заворачивает на площадках, ложится на пролёты лестницы к дому (и на крутой), проходит в дверь — там, где прошёл Кирью.
+   Толкать можно только вдоль вещи: впереди обрыв или ступенька выше 0.45 — дальше не пускает. Ни прыгнуть, ни залезть, ни на лестницу.
+   На склоне не отпустить — скатится */
+const DRAG_SPEED = .35, DRAG_STEP = .46;
+const dqy = a => new CANNON.Quaternion().setFromEuler(0, a, 0);
+function dragSolid(x, y, z) {                                    // точка в стенке: блок ямы, стеллаж, стена дома
+  if (y < -.1 && solidAt(Math.floor(x), Math.floor(z), Math.floor(-(y + .1) / BH))) return true;
+  if (kitHit(x, z, y + .05) || crHit(x, z, y + .05)) return true;
+  return y > HF - .5 && !INSIDE.some(r => inR(r, x, z, .05));
+}
+function dragCourse(t) {                                         // тянут за торец: курс — вдоль длинной стороны вещи, к ближнему к Кирью концу
+  const b = t.body, L = t.local; let best = null;
+  for (const [ax, ext] of [[new CANNON.Vec3(1, 0, 0), L.max.x - L.min.x], [new CANNON.Vec3(0, 1, 0), L.max.y - L.min.y], [new CANNON.Vec3(0, 0, 1), L.max.z - L.min.z]]) {
+    const w = b.quaternion.vmult(ax), hl = Math.hypot(w.x, w.z); if (hl < .5) continue;   // эта ось смотрит вверх — не она
+    const e = ext * hl; if (!best || e > best.e) best = { e, x: w.x / hl, z: w.z / hl } }
+  if (!best) return Math.atan2(CH.x - b.position.x, CH.z - b.position.z);
+  const s = (CH.x - b.position.x) * best.x + (CH.z - b.position.z) * best.z >= 0 ? 1 : -1; return Math.atan2(best.x * s, best.z * s);
+}
 function startDrag(t) {
-  const b = t.body, qy = new CANNON.Quaternion().setFromEuler(0, CH.yaw, 0), inv = qy.inverse();
-  const rel = inv.vmult(new CANNON.Vec3(b.position.x - CH.x, 0, b.position.z - CH.z));
-  t.dragRel = { x: rel.x, y: b.position.y - CH.y, z: rel.z, q: inv.mult(b.quaternion) };
+  const b = t.body, a = dragCourse(t), rest = dqy(a).inverse().mult(b.quaternion), L = t.local;
+  let u0 = Infinity, u1 = -Infinity, y0 = Infinity;              // габариты в курсе вещи: u — вдоль (к Кирью), y — низ
+  for (const x of [L.min.x, L.max.x]) for (const y of [L.min.y, L.max.y]) for (const z of [L.min.z, L.max.z]) { const p = rest.vmult(new CANNON.Vec3(x, y, z)); u0 = Math.min(u0, p.z); u1 = Math.max(u1, p.z); y0 = Math.min(y0, p.y) }
+  const ux = Math.sin(a), uz = Math.cos(a), len = u1 - u0, yb = b.position.y + y0, N = { x: b.position.x + ux * u1, z: b.position.z + uz * u1, y: yb };
+  const trail = []; for (let k = 0; k <= 8; k++) { const s = len * k / 8; trail.push({ x: N.x - ux * (len - s), z: N.z - uz * (len - s), y: yb }) }   // тропа — пока сама вещь
+  t.drag = { rest, u0, u1, len, bot: -y0, hN: Math.max(.25, Math.min(.55, Math.hypot(N.x - CH.x, N.z - CH.z))), trail, pose: null };
   t.held = true; CH.held = t; CH.drag = true; t.hinted = true; CH.grip = null; CH.up = 0; CH.upW = 0; CH.upAsk = 0;
   b.type = CANNON.Body.KINEMATIC; b.collisionResponse = true; b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0); b.updateMassProperties();   // толкает мелочь на пути
+  t.drag.pose = dragSolve(t, CH.x, CH.z, CH.y) || { x: b.position.x, y: b.position.y, z: b.position.z, q: b.quaternion.clone(), N, trail, p: 0 };
   CH.swing = 0; haptic('medium'); toast('Тащу волоком: ' + TYPES[t.type].name.toLowerCase(), 0);
 }
-function dragAt(t, x, y, z, yaw) {
-  const qy = new CANNON.Quaternion().setFromEuler(0, yaw, 0), R = t.dragRel, p = qy.vmult(new CANNON.Vec3(R.x, 0, R.z));
-  return { x: x + p.x, y: y + R.y, z: z + p.z, q: qy.mult(R.q) };
-}
-function dragFree(t, x, y, z, yaw) {                             // под всей вещью — тот же уровень пола, что под Кирью, и никаких стенок
-  const P = dragAt(t, x, y, z, yaw), L = t.local, m = .04;
-  for (const lx of [L.min.x + m, 0, L.max.x - m]) for (const lz of [L.min.z + m, 0, L.max.z - m]) {
-    const w = P.q.vmult(new CANNON.Vec3(lx, L.min.y, lz)), px = P.x + w.x, pz = P.z + w.z, h = groundAt(px, pz, y);
-    if (h === null || Math.abs(h - y) > .03 || kitHit(px, pz, y + .05)) return false;
-  }
-  return true;
+function dragSolve(t, kx, kz, ky) {                              // где будет вещь, если Кирью встанет в (kx, kz); null — так нельзя (dragSolve.why — почему)
+  const D = t.drag, T0 = (D.pose && D.pose.trail) || D.trail, no = w => (dragSolve.why = w, null);
+  if (ky === undefined) { const g = groundAt(kx, kz, CH.y); ky = g === null ? CH.y : g }
+  const last = T0[T0.length - 1]; let dx = last.x - kx, dz = last.z - kz, l = Math.hypot(dx, dz); if (l < 1e-4) { dx = T0[T0.length - 1].x - T0[0].x; dz = T0[T0.length - 1].z - T0[0].z; l = Math.hypot(dx, dz) || 1 }
+  const nx = kx + dx / l * D.hN, nz = kz + dz / l * D.hN, gn = groundAt(nx, nz, ky + .3), N = { x: nx, z: nz, y: gn === null ? ky : gn };   // сцепка: ближний край у рук
+  let tr = T0.map(p => ({ ...p }));
+  const prev = tr[tr.length - 2] || tr[0], ax = last.x - prev.x, az = last.z - prev.z, push = (N.x - last.x) * ax + (N.z - last.z) * az < -1e-6 && Math.hypot(ax, az) > 1e-6;
+  if (push) {                                                    // толкает: вся вещь едет назад вдоль себя, дальний край — на новую землю
+    const back = Math.hypot(N.x - last.x, N.z - last.z), f0 = tr[0], f1 = tr[1], fl = Math.hypot(f0.x - f1.x, f0.z - f1.z) || 1, ex = (f0.x - f1.x) / fl, ez = (f0.z - f1.z) / fl;
+    const x = f0.x + ex * back, z = f0.z + ez * back, h = groundAt(x, z, f0.y + .3);
+    if (h === null || Math.abs(h - f0.y) > DRAG_STEP || dragSolid(x, h + .1, z)) return no(1);   // впереди обрыв, ступенька или стенка
+    tr.unshift({ x, z, y: h }); tr.pop() }
+  if (Math.hypot(N.x - tr[tr.length - 1].x, N.z - tr[tr.length - 1].z) > .04 || !push) tr.push(N); else tr[tr.length - 1] = N;
+  let acc = 0, k = tr.length - 1;                                // дальний край — на длину вещи позади по тропе
+  for (; k > 0; k--) { const a = tr[k], b = tr[k - 1], sl = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z); if (acc + sl >= D.len) { const w = (D.len - acc) / sl; tr = [{ x: a.x + (b.x - a.x) * w, y: a.y + (b.y - a.y) * w, z: a.z + (b.z - a.z) * w }, ...tr.slice(k)]; break } acc += sl }
+  if (k === 0) { const a = tr[0], b = tr[1] || N, sl = Math.hypot(a.x - b.x, a.z - b.z) || 1, rest = D.len - acc;   // тропа короче вещи — продолжаем по прямой
+    tr[0] = { x: a.x + (a.x - b.x) / sl * rest, z: a.z + (a.z - b.z) / sl * rest, y: a.y } }
+  const F = tr[0], hx = N.x - F.x, hz = N.z - F.z, hl = Math.hypot(hx, hz);
+  if (hl < .05) return no(2);
+  let lift = 0; for (let i = 1; i < tr.length - 1; i++) { const p = tr[i], w = ((p.x - F.x) * hx + (p.z - F.z) * hz) / (hl * hl), cy = F.y + (N.y - F.y) * w; lift = Math.max(lift, p.y - cy) }   // на перегибе — приподнять, чтобы не врезалась
+  const a = Math.atan2(hx, hz), p = Math.atan2(N.y - F.y, hl), q = dqy(a).mult(new CANNON.Quaternion().setFromEuler(-p, 0, 0)).mult(D.rest);
+  const w = -D.u0 / D.len, nrm = q.vmult(D.rest.inverse().vmult(new CANNON.Vec3(0, 1, 0)));
+  const c = { x: F.x + hx * w + nrm.x * D.bot, y: F.y + (N.y - F.y) * w + lift + nrm.y * D.bot, z: F.z + hz * w + nrm.z * D.bot };
+  return { x: c.x, y: c.y, z: c.z, q, N, trail: tr, p };
 }
 function dragPose(t, dt) {
-  const b = t.body, P = dragAt(t, CH.x, CH.y, CH.z, CH.yaw), k = 1 / Math.max(dt, 1e-3);
+  const b = t.body, P = t.drag.pose, k = 1 / Math.max(dt, 1e-3);
   b.velocity.set((P.x - b.position.x) * k, 0, (P.z - b.position.z) * k);   // скорость — чтобы мелочь на пути отталкивалась, а не протыкалась
   b.position.set(P.x, P.y, P.z); b.quaternion.copy(P.q); b.angularVelocity.set(0, 0, 0);
-  // руки — за ближний край вещи, на высоте её верха (но не выше пояса и не у самой земли)
+  { const fx = P.N.x - CH.x, fz = P.N.z - CH.z, l = Math.hypot(fx, fz); if (l > 1e-3) CH.face.set(fx / l, 0, fz / l) }   // смотрит на вещь
+  // руки — за ближний край вещи, на высоте её верха (но не выше груди и не у самой земли)
   const c = Math.cos(CH.yaw), s = Math.sin(CH.yaw), n = itemPt(t), dx = n.x - CH.x, dz = n.z - CH.z, lx = dx * c - dz * s, lz = dx * s + dz * c;
   let top = -Infinity; for (const sx of [t.local.min.x, t.local.max.x]) for (const sz of [t.local.min.z, t.local.max.z]) for (const sy of [t.local.min.y, t.local.max.y]) top = Math.max(top, P.q.vmult(new CANNON.Vec3(sx, sy, sz)).y);
-  const gy = Math.max(.35, Math.min(.85, P.y + top - CH.y)), gz = Math.max(.25, Math.min(.55, lz)), gx = Math.max(-.15, Math.min(.15, lx));
+  const gy = Math.max(.35, Math.min(.95, P.y + top - CH.y)), gz = Math.max(.25, Math.min(.55, lz)), gx = Math.max(-.15, Math.min(.15, lx));
   CH.grip = [[gx - .2, gy, gz], [gx + .2, gy, gz]];
 }
