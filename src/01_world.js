@@ -24,18 +24,33 @@ const VIEW = new THREE.Vector3(C30 * Math.SQRT1_2, 0.5, C30 * Math.SQRT1_2);   /
 const SCR_R = new THREE.Vector3(Math.SQRT1_2, 0, -Math.SQRT1_2);               // единичные векторы экрана в мире
 const SCR_U = new THREE.Vector3(-0.5 * Math.SQRT1_2, C30, -0.5 * Math.SQRT1_2);
 let W = 200, H = 300, SCALE = 2;
-const VIEW_W = 300;
+const VIEW_W = 300;                                          // столько «пикселей стиля» в ширину кадра
+/* чёткость: кадр около 600 точек в ширину. Если телефон не тянет (меньше 26 кадров/с две проверки подряд) — сам становится грубее:
+   low 1 — точка на одну экранную крупнее, low 2 — как было раньше (300). Запоминается на неделю */
+const GFX = { want: 600, low: 0, n: 0, t: 0, bad: 0 };
+try { const g = JSON.parse(localStorage.getItem('gfx') || 'null'); if (g && Date.now() - g.t < 7 * 864e5) GFX.low = Math.max(0, Math.min(2, g.low | 0)) } catch (_) { }
+function gfxWatch(raw) {                                       // каждый кадр: raw — мс с прошлого
+  if (GFX.low > 1 || raw > 250 || document.hidden) { GFX.n = GFX.t = 0; return }   // вкладку прятали — не считаем
+  GFX.n++; GFX.t += raw; if (GFX.t < 4000) return;
+  const fps = GFX.n * 1000 / GFX.t; GFX.n = GFX.t = 0; GFX.bad = fps < 26 ? GFX.bad + 1 : 0;
+  if (GFX.bad < 2) return;
+  GFX.bad = 0; GFX.low++; try { localStorage.setItem('gfx', JSON.stringify({ low: GFX.low, t: Date.now() })) } catch (_) { }
+  resize();
+}
 function resize() {
   const r = stage.getBoundingClientRect();
-  const sc = r.width / VIEW_W; SCALE = sc >= 2 ? Math.floor(sc) : Math.max(1, sc);   // ширина кадра ≈ VIEW_W «пикселей игры»: яма 4×4 целиком и немного запаса
+  const dpr = window.devicePixelRatio || 1, sc = r.width / VIEW_W, bs = sc >= 2 ? Math.floor(sc) : Math.max(1, sc);   // bs — экранных пикселей на «пиксель стиля»: яма 4×4 целиком и немного запаса
+  const st = Math.max(1, Math.round(r.width * dpr / GFX.want)) + (GFX.low === 1 ? 1 : 0);
+  SCALE = GFX.low > 1 ? bs : Math.min(bs, st / dpr);         // чёткий кадр: точка игры — целое число точек экрана, ширина около 600
   W = Math.ceil(r.width / SCALE / 2) * 2; H = Math.ceil(r.height / SCALE / 2) * 2;   // чётные: центр кадра — между пикселями, края текселей не ложатся на центры пикселей (иначе мерцают)
+  PX = PX1 * bs / SCALE; camSX = camSY = null;
   renderer.setSize(W, H, false);
   for (const c of [cv, bgc]) { c.style.width = W * SCALE + 'px'; c.style.height = H * SCALE + 'px' }
   cam.left = -W / 2 / PX; cam.right = W / 2 / PX; cam.top = H / 2 / PX; cam.bottom = -H / 2 / PX; cam.updateProjectionMatrix();
   makeBg(); idRT.setSize(W, H); olMat.uniforms.px.value.set(1 / W, 1 / H);
 }
-function makeBg() {
-  bgc.width = W; bgc.height = H; const x = bgc.getContext('2d');
+function makeBg() {                                          // город вдали — крупными пикселями, как раньше
+  const k = PX / PX1, W = Math.ceil(cv.width / k), H = Math.ceil(cv.height / k); bgc.width = W; bgc.height = H; const x = bgc.getContext('2d');
   const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#2b4a78'); g.addColorStop(.6, '#4f8ea0'); g.addColorStop(1, '#7cc0b6');
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   const rows = [['#3d7891', '#9fe0d6', .10, .30], ['#2f6278', '#c8f0e0', .07, .42], ['#24506a', '#f7e7a6', .05, .56]];
@@ -166,7 +181,7 @@ function removeBlock(i, j, z) { const b = blocks.get(i + ',' + j + ',' + z); if 
 scene.add(new THREE.AmbientLight(0xffffff, AMB * Math.PI));
 const fill = new THREE.DirectionalLight(0xffffff, FILL * Math.PI); fill.position.copy(FILL_DIR); scene.add(fill);
 const sun = new THREE.DirectionalLight(0xffffff, SUN * Math.PI); sun.castShadow = true;
-sun.shadow.mapSize.set(512, 512);                           // крупные «пиксели» тени — в стиле игры и дёшево
+sun.shadow.mapSize.set(1024, 1024);                         // «пиксели» тени — под чёткий кадр
 Object.assign(sun.shadow.camera, { left: -5.5, right: 5.5, top: 5.5, bottom: -5.5, near: 1, far: 45 }); sun.shadow.camera.updateProjectionMatrix();
 sun.shadow.bias = -.002; sun.shadow.normalBias = .02;
 scene.add(sun, sun.target);

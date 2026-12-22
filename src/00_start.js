@@ -139,7 +139,8 @@ SHOP.floor = -(SHOP.z1 + 1) * BH; SHOP.ceil = -SHOP.z0 * BH; SHOP.door = SHOP.fl
 const SALE = { x0: 4.25, x1: 5.6, z0: .15, z1: 1.85 };          // ковёр для продажи: что на нём лежит — в списке у торговца
 const MERCH = { x: 3.75, z: 1.4, ry: .15 };                 // где сидит торговец: у самого края, чуть развёрнут к игроку
 const inShop = (i, j, z) => j >= SHOP.j0 && j <= SHOP.j1 && i >= SHOP.i0 && i < SHOP.i1 && z >= SHOP.z0 && z <= SHOP.z1;
-const PX = 64 / Math.SQRT2;                      // пикселей на единицу мира (ромб верха = 64 px)
+const PX1 = 64 / Math.SQRT2;                     // «пикселей стиля» на единицу мира (ромб верха = 64 px)
+let PX = PX1;                                    // точек кадра на единицу мира (ставит resize)
 
 /* ---------- Telegram ---------- */
 const tg = window.Telegram && window.Telegram.WebApp;

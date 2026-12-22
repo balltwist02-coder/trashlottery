@@ -27,7 +27,7 @@ function perfFrame(raw, parts) {
 }
 let last = performance.now(), acc = 0;
 function frame(now) {
-  const raw = now - last, T0 = performance.now();
+  const raw = now - last, T0 = performance.now(); gfxWatch(raw);
   const dt = Math.min(.05, (now - last) / 1000); last = now; timeU.value = now / 1000;
   for (const g of grabs.values()) stepHeld(g);
   stepChar(dt); drawChar(dt, now);
@@ -102,7 +102,7 @@ if (ACT.some(([ci, cj], q) => cj === PIT0 && ci >= SHOP.i0 && ci < SHOP.i1 && d[
 if (GAME.w) buildWorms();
 if (!Q.s) setTimeout(qSend, 4500);                              // Кудзуя-сан пишет первым (или следующую просьбу после перезапуска)
 resize(); addEventListener('resize', resize); if (tg && tg.onEvent) tg.onEvent('viewportChanged', resize);
-window.__dbg = { THREE, scene, cam, shopG, SHOP, openShop, addCoins, revealShop, nearShop, get coins() { return coins }, digCell, LG, computeLight, lightAt, updateLight, grabItem, dropItem, tap, sun, renderer, CH, act, joy, d, trash, blocks, world, settle, updateTrash, cur, removeBlock, activate, breakTrash, setTool, grabs, LADS, KIT, mountLadder, KIRYU, LC, LAD };
+window.__dbg = { GFX, gfxWatch, resize, frameWH: () => [W, H, SCALE, PX], THREE, scene, cam, shopG, SHOP, openShop, addCoins, revealShop, nearShop, get coins() { return coins }, digCell, LG, computeLight, lightAt, updateLight, grabItem, dropItem, tap, sun, renderer, CH, act, joy, d, trash, blocks, world, settle, updateTrash, cur, removeBlock, activate, breakTrash, setTool, grabs, LADS, KIT, mountLadder, KIRYU, LC, LAD };
 BOOT.step(65); requestAnimationFrame(frame);
 
 /* ---------- оплата звёздами Telegram — через наш сервер ----------
